@@ -1,0 +1,29 @@
+---
+- name: Install the Proxmox kernel with the Intel I219 transmit fix on the Dell
+  hosts: pve01
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Confirm the target is pve01 before changing its kernel
+      ansible.builtin.command: hostname --short
+      register: kernel_target
+      changed_when: false
+      check_mode: false
+      failed_when: kernel_target.rc != 0 or kernel_target.stdout != 'pve01'
+
+    - name: Require the existing 7.0 kernel metapackage
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, '-f=${db:Status-Status}', proxmox-kernel-7.0]
+      register: kernel_package
+      changed_when: false
+      check_mode: false
+      failed_when: kernel_package.rc != 0 or kernel_package.stdout != 'installed'
+
+    - name: Ensure the installed 7.0 kernel series includes the I219 fix
+      ansible.builtin.apt:
+        name: 'proxmox-kernel-7.0>=7.0.14-28'
+        state: present
+        only_upgrade: true
+        fail_on_autoremove: true
+        install_recommends: false
