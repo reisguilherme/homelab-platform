@@ -22,7 +22,7 @@ resource "proxmox_virtual_environment_vm" "hub" {
   }
 
   cpu {
-    cores = 2
+    cores = 4
     type  = "host"
   }
 
@@ -90,7 +90,7 @@ resource "proxmox_virtual_environment_vm" "k3s" {
   }
 
   cpu {
-    cores = 6
+    cores = 16
     type  = "host"
   }
 
