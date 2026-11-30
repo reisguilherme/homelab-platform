@@ -16,15 +16,21 @@ variable "pve_tls_insecure" {
 }
 
 variable "pve_node" {
-  description = "Target Proxmox node name"
+  description = "Primary Proxmox master node name (Dell Pro Micro QCM1250)"
   type        = string
   default     = "pve01"
 }
 
-variable "primary_vm_datastore" {
-  description = "Proxmox datastore for new VM disks during zero-risk cutover"
+variable "pve_worker_node" {
+  description = "Auxiliary Proxmox worker node name (Lenovo ThinkCentre M710q)"
   type        = string
-  default     = "nvme-secondary"
+  default     = "pve02"
+}
+
+variable "primary_vm_datastore" {
+  description = "Proxmox datastore for VM disks on primary NVMe"
+  type        = string
+  default     = "local-lvm"
 }
 
 variable "backup_datastore" {
@@ -65,6 +71,18 @@ variable "k3s_ip_cidr" {
   description = "Static IPv4/CIDR assigned to VM 200 (homelab-k3s)"
   type        = string
   default     = "172.28.64.200/24"
+}
+
+variable "k3s_worker_ip_cidr" {
+  description = "Static IPv4/CIDR assigned to VM 300 (homelab-k3s-worker on pve02)"
+  type        = string
+  default     = "172.28.64.201/24"
+}
+
+variable "worker_gateway_ip" {
+  description = "Gateway IPv4 on pve02 vmbr1 for VM 300"
+  type        = string
+  default     = "172.28.64.2"
 }
 
 variable "lan_management_cidrs" {

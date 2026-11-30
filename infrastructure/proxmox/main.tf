@@ -167,3 +167,73 @@ resource "proxmox_virtual_environment_vm" "k3s" {
 
   depends_on = [proxmox_virtual_environment_vm.hub]
 }
+
+resource "proxmox_virtual_environment_vm" "k3s_worker" {
+  name        = "homelab-k3s-worker"
+  description = "Camada 2 SPOKES Worker: K3s Worker Node on Lenovo M710q (pve02)"
+  node_name   = var.pve_worker_node
+  vm_id       = 300
+  on_boot     = true
+  machine     = "q35"
+  tags        = ["k3s", "opentofu", "spokes", "worker"]
+
+  startup {
+    order      = 30
+    up_delay   = 15
+    down_delay = 20
+  }
+
+  agent {
+    enabled = true
+    timeout = "2m"
+  }
+
+  cpu {
+    cores = 4
+    type  = "host"
+  }
+
+  memory {
+    dedicated = 12288
+    floating  = 0
+  }
+
+  scsi_hardware = "virtio-scsi-single"
+
+  disk {
+    datastore_id = "local-lvm"
+    file_id      = var.ubuntu_cloud_image_id
+    interface    = "scsi0"
+    size         = 80
+    iothread     = true
+    discard      = "on"
+    ssd          = true
+    backup       = true
+  }
+
+  network_device {
+    bridge   = var.guest_bridge
+    model    = "virtio"
+    firewall = true
+  }
+
+  initialization {
+    datastore_id        = "local-lvm"
+    vendor_data_file_id = var.cloudinit_vendor_file_id
+    ip_config {
+      ipv4 {
+        address = var.k3s_worker_ip_cidr
+        gateway = var.worker_gateway_ip
+      }
+    }
+    dns {
+      servers = [split("/", var.hub_ip_cidr)[0], "1.1.1.1"]
+    }
+    user_account {
+      username = "ubuntu"
+      keys     = [var.operator_ssh_public_key]
+    }
+  }
+
+  depends_on = [proxmox_virtual_environment_vm.k3s]
+}
