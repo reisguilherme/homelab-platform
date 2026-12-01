@@ -2,7 +2,7 @@ http:
   routers:
     router-inventory:
       entryPoints: [observability]
-      rule: "Method(`GET`) && Path(`/api/http/routers`) && ClientIP(`172.28.64.200/32`)"
+      rule: "Method(`GET`) && Path(`/api/http/routers`) && (ClientIP(`172.28.64.200/32`) || ClientIP(`172.28.64.201/32`))"
       service: api@internal
     metrics:
       entryPoints: [observability]

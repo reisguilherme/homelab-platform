@@ -6,8 +6,8 @@
 ## Decisão
 
 1. **Portal Operacional como Spoke Independente (`homelab-dashboard` → `spoke-dashboard`):**
-   - O dashboard operacional **HomeShip Control** passa a viver em repositório e namespace dedicados na `VM 200 (homelab-k3s)`, reconciliado via **FluxCD + SOPS/Age** e sujeito às mesmas regras de isolamento (`NetworkPolicy` default-deny, `ResourceQuota`, `readOnlyRootFilesystem: true`).
-   - O `homelab-platform` registra apenas o par `GitRepository` + `Kustomization` em `kubernetes/spokes-registry/dashboard.yaml` e fornece telemetria genérica de infraestrutura (API/métricas somente-leitura do Traefik Hub em `172.28.64.100:8082` restrita à `VM 200` pelo firewall Proxmox, `node_exporter` no `pve01` e `kube-state-metrics`).
+   - O dashboard operacional **HomeShip Control** vive em repositório e namespace dedicados no cluster K3s, reconciliado via **FluxCD + SOPS/Age** e sujeito às mesmas regras de isolamento (`NetworkPolicy` default-deny, `ResourceQuota`, `readOnlyRootFilesystem: true`).
+   - O `homelab-platform` registra o par `GitRepository` + `Kustomization` em `kubernetes/spokes-registry/dashboard.yaml` e fornece telemetria por meio do Traefik Hub, do `node_exporter` no `pve01` e do `kube-state-metrics`. O inventário `GET /api/http/routers` em `172.28.64.100:8082` aceita os endereços privados das VMs 200 e 300. O firewall do Proxmox e a regra do Traefik verificam a origem, que corresponde ao nó de saída do pod.
 2. **Auto-Discovery Nativo sem Hardcoding:**
    - Novos Spokes são descobertos dinamicamente via Kubernetes Watch (labels `homelab.greis.dev.br/spoke: "true"` e annotations `homeship.greis.dev.br/*`, padronizadas em `templates/spoke-starter/`) combinados ao inventário de routers do Hub Traefik (`:8082`).
    - Capacidades opcionais (`media`, `copilot`) ligam e desligam cards/decks automaticamente conforme a presença dos respectivos namespaces, distinguindo **Spoke removido** (ocultado) de **Spoke com pods offline** (mantido em alerta).

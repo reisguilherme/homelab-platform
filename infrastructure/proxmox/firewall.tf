@@ -1,6 +1,7 @@
 locals {
-  hub_ip = split("/", var.hub_ip_cidr)[0]
-  k3s_ip = split("/", var.k3s_ip_cidr)[0]
+  hub_ip        = split("/", var.hub_ip_cidr)[0]
+  k3s_ip        = split("/", var.k3s_ip_cidr)[0]
+  k3s_worker_ip = split("/", var.k3s_worker_ip_cidr)[0]
 }
 
 resource "proxmox_virtual_environment_cluster_firewall" "cluster" {
@@ -152,6 +153,26 @@ resource "proxmox_virtual_environment_firewall_rules" "hub" {
     action  = "ACCEPT"
     comment = "K3s Split-DNS UDP from VM 200"
     source  = local.k3s_ip
+    proto   = "udp"
+    dport   = "53"
+    enabled = true
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "K3s worker queries to Hub DNS, Loki, Traefik and Prometheus"
+    source  = local.k3s_worker_ip
+    proto   = "tcp"
+    dport   = "53,3100,8082,9090"
+    enabled = true
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "K3s worker Split-DNS UDP"
+    source  = local.k3s_worker_ip
     proto   = "udp"
     dport   = "53"
     enabled = true
