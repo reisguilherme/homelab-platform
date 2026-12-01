@@ -1,6 +1,6 @@
 # ADR-0005: Isolamento Multi-Domínio no Hermes (Profiles SDD), Acesso Governado a Repositórios (`repo-mcp`) e Separação entre Análise e Execução de Código
 
-- **Status:** Proposto (Validado via `/grill-me` — complementa [ADR-0004](0004-overseer-and-kanban-spokes.md))
+- **Status:** Proposto / Atualizado por [ADR-0006](0006-hermes-centric-meetings-parakeet-and-kanban.md) (substitui `overseer-mcp`/`kanban-mcp` por ingestão nativa e boards do Hermes)
 - **Contexto:** O pipeline de engenharia assistida por IA envolve tanto **projetos pessoais** quanto **projetos de trabalho/clientes**, frequentemente com políticas rígidas de sigilo de código, transcrições e credenciais. O `spoke-hermes` atual opera com apenas um profile (`default`), shell desativado e acesso via WhatsApp/HomeShip ao `arr-mcp` e `prometheus-mcp`. Misturar transcrições corporativas, tokens Git de clientes e contexto de projetos pessoais em uma única memória/sessão ou conceder shell direto ao Hermes no servidor criaria risco severo de vazamento cruzado e mutação não revisada.
 
 ## Decisão

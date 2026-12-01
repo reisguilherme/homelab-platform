@@ -19,9 +19,9 @@ http:
       middlewares: ["private-network-only", "security-headers"]
       service: k3s-ingress
 
-    # Kaneo (spoke-kanban) com autenticação nativa/API Keys/MCP preservada
-    kanban-kaneo:
-      rule: "Host(`kanban.greis.dev.br`)"
+    # A aplicação assina a ingestão. O restante dos dois hosts usa o SSO privado.
+    hermes-meeting-ingest:
+      rule: "Host(`hermes.greis.dev.br`) && Path(`/webhooks/meeting-chunk`) && Method(`POST`)"
       priority: 50
       entryPoints: ["websecure"]
       middlewares: ["private-network-only", "security-headers"]
