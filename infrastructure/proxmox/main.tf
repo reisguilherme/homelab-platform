@@ -4,7 +4,7 @@ locals {
 
 resource "proxmox_virtual_environment_vm" "hub" {
   name        = "homelab-hub"
-  description = "Camada 1 HUB: Tailscale, CoreDNS, Traefik, Authelia SSO, Homepage e Observabilidade"
+  description = "Camada 1 HUB: Tailscale, CoreDNS, Traefik, Authelia SSO e Observabilidade"
   node_name   = var.pve_node
   vm_id       = 100
   on_boot     = true

@@ -226,26 +226,6 @@
         PROMTAIL_CONFIG_SHA: "{{ lookup('ansible.builtin.file', '../../hub/observability/promtail-hub.yml', rstrip=false) | hash('sha256') }}"
       when: hub_env.stat.exists
 
-    - name: Clean up Grafana after Compose has removed the orphan container
-      when: hub_env.stat.exists
-      block:
-        - name: Remove retired Grafana data and provisioning
-          ansible.builtin.file:
-            path: "{{ item }}"
-            state: absent
-          loop:
-            - /srv/hub/grafana
-            - /opt/homelab-hub/observability/grafana
-
-        - name: Check for the retired Grafana image
-          ansible.builtin.command: docker image ls -q grafana/grafana:11.6.0
-          register: grafana_image
-          changed_when: false
-
-        - name: Remove the retired Grafana image
-          ansible.builtin.command: docker image rm grafana/grafana:11.6.0
-          when: grafana_image.stdout | trim | length > 0
-
   handlers:
     - name: Restart systemd-resolved
       ansible.builtin.systemd:

@@ -1,1 +1,1 @@
-gate_delivery_network_enabled = true
+gate_delivery_network_enabled = false
