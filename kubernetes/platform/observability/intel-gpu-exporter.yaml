@@ -100,8 +100,8 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: intel-gpu-exporter
+  # Including Egress with no rules denies all outbound connections.
   policyTypes: [Ingress, Egress]
-  egress: []
   ingress:
     - from:
         - namespaceSelector:

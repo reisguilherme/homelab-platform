@@ -35,8 +35,8 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: alloy
+  # No ingress rules. Omit the empty list to match apiserver serialization.
   policyTypes: [Ingress]
-  ingress: []
 ---
 apiVersion: apps/v1
 kind: DaemonSet
