@@ -14,10 +14,10 @@ flowchart TB
         TS["Tailscale + CoreDNS Split-DNS"]
         TR["Traefik Hub Ingress<br/>ACME Cloudflare DNS-01 (*.greis.dev.br)"]
         SSO["Authelia (SSO ForwardAuth)"]
-        OBS["Prometheus + Loki + Promtail + Alertmanager"]
+        OBS["Prometheus + Loki + Grafana Alloy + Alertmanager"]
     end
     subgraph K3S["VM 200: homelab-k3s (10,0 GiB RAM)"]
-        FLUX["FluxCD + SOPS/Age + Promtail + Prometheus-MCP"]
+        FLUX["FluxCD + SOPS/Age + Grafana Alloy + Prometheus-MCP"]
         S0["Namespace spoke-dashboard (homelab-dashboard)"]
         S1["Namespace spoke-mediaserver (homelab-mediaserver)"]
         S2["Namespace spoke-hermes (homelab-hermes)"]
@@ -37,9 +37,9 @@ flowchart TB
 |---|---|
 | `infrastructure/proxmox/` | OpenTofu: VMs `100` e `200`, firewall do host e das VMs, passthrough USB/iGPU e backups `vzdump` no `nvme-secondary`. |
 | `infrastructure/ansible/` | Playbooks Ansible: bootstrap da `homelab-hub`, mounts UUID com `RequiresMountsFor`, K3s e FluxCD + SOPS/Age. |
-| `infrastructure/hub/` | Docker Compose da `VM 100`: Traefik, CoreDNS, Authelia, Prometheus, Loki, Promtail e Alertmanager. |
+| `infrastructure/hub/` | Docker Compose da `VM 100`: Traefik, CoreDNS, Authelia, Prometheus, Loki, Grafana Alloy e Alertmanager. |
 | `kubernetes/clusters/homelab/` | Entrypoints raiz do FluxCD (`platform` + `spokes-registry`) com descriptografia `SOPS/Age`. |
-| `kubernetes/platform/` | Namespaces de plataforma, `promtail`, `kube-state-metrics` e `prometheus-mcp` (somente leitura para o Hermes). |
+| `kubernetes/platform/` | Namespaces de plataforma, `alloy`, `intel-gpu-exporter`, `kube-state-metrics` e `prometheus-mcp` (somente leitura para o Hermes). |
 | `kubernetes/spokes-registry/` | Registro declarativo dos Spokes (`dashboard`, `mediaserver`, `hermes` e `vaultwarden` pronto para ativação). |
 | `kubernetes/templates/spoke-starter/` | Template padrão (**Spoke Factory**) para criar novos Spokes em minutos. |
 | `docs/` | ADRs arquiteturais (`docs/adr/`) e o roteiro de virada assistida (`docs/cutover-runbook.md`). |

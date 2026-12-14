@@ -1,0 +1,118 @@
+loki.write "hub" {
+  endpoint {
+    url = "http://172.28.64.100:3100/loki/api/v1/push"
+  }
+}
+
+// Keep JSON keys and URL paths usable in HomeShip. Replace only captured values.
+loki.process "redact" {
+  forward_to = [loki.write.hub.receiver]
+
+  stage.replace {
+    expression = `(?i)(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-emby-token|api[_-]?key|access[_-]?token|refresh[_-]?token|client_secret|password|passwd|token)"?\s*[:=]\s*"([^"\r\n]+)"`
+    replace    = "[REDACTED]"
+  }
+
+  stage.replace {
+    expression = `(?i)(?:^|[?&;\s]|\\u0026)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client_secret|password|passwd|token|x-emby-token|signature|code)=([^&\s"\\;#]+)`
+    replace    = "[REDACTED]"
+  }
+
+  stage.replace {
+    expression = `(?i)\b(?:Bearer|Basic)\s+([a-z0-9._~+/-]+=*)`
+    replace    = "[REDACTED]"
+  }
+}
+
+discovery.relabel "ssh" {
+  targets = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "gate-sshd[.]service"
+    target_label  = "target"
+    replacement   = "sftp-gate"
+  }
+}
+
+loki.source.journal "ssh" {
+  path       = "/var/log/journal"
+  max_age    = "24h"
+  matches    = "_COMM=sshd _COMM=sshd-session"
+  labels     = { host = "homelab-k3s", job = "ssh-auth" }
+  relabel_rules = discovery.relabel.ssh.rules
+  forward_to = [loki.process.ssh.receiver]
+}
+
+loki.process "ssh" {
+  forward_to = [loki.relabel.ssh.receiver]
+
+  stage.regex {
+    expression = `^(?P<result>Accepted|Failed) [^ ]+ for (?:invalid user )?(?P<user>[a-z_][a-z0-9._-]{0,31}) from (?P<address>[0-9a-fA-F:.]{2,45}) port [0-9]+`
+  }
+  stage.template {
+    source   = "audit"
+    template = `{{ if .result }}{"result":"{{ .result }}","user":"{{ .user }}","address":"{{ .address }}"}{{ else }}{"result":"sshd_event"}{{ end }}`
+  }
+  stage.output {
+    source = "audit"
+  }
+}
+
+loki.relabel "ssh" {
+  forward_to = [loki.write.hub.receiver]
+  rule {
+    target_label = "job"
+    replacement  = "ssh-auth"
+  }
+}
+
+discovery.kubernetes "pods" {
+  role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("NODE_NAME")
+  }
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    target_label  = "__path__"
+    replacement   = "/var/log/pods/*$1/*.log"
+  }
+  rule {
+    action = "labelkeep"
+    regex  = "namespace|pod|container|__path__"
+  }
+}
+
+loki.source.file "pods" {
+  targets = discovery.relabel.pods.output
+  file_match {
+    enabled     = true
+    sync_period = "5s"
+  }
+  // Existing files resume at their offsets. New containers keep their startup logs.
+  legacy_positions_file = "/var/lib/alloy/promtail.yaml"
+  on_positions_file_error = "skip"
+  forward_to = [loki.process.pods.receiver]
+}
+
+loki.process "pods" {
+  forward_to = [loki.process.redact.receiver]
+  stage.cri {}
+}

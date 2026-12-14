@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""Expose local kubelet resource usage through node_exporter's textfile collector."""
+import re
+import socket
+import subprocess
+import time
+
+
+METRICS = {
+    "container_cpu_usage_seconds_total": ("counter", "Cumulative CPU time of the container in seconds."),
+    "container_memory_working_set_bytes": ("gauge", "Working set of the container in bytes."),
+}
+NUMBER = re.compile(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+
+
+def render(payload, now):
+    # The kubelet appends a millisecond timestamp. The textfile collector rejects
+    # timestamps, so Prometheus timestamps this snapshot at scrape time instead.
+    series = {name: {} for name in METRICS}
+    if "resource_scrape_error 0" not in payload.splitlines():
+        raise ValueError("Kubelet resource scrape unsuccessful")
+    for line in payload.splitlines():
+        name = line.partition("{")[0]
+        if name not in series:
+            continue
+        parts = line.split()
+        if (len(parts) not in (2, 3) or not parts[0].endswith("}")
+                or not NUMBER.fullmatch(parts[1])
+                or (len(parts) == 3 and not parts[2].isdigit())):
+            raise ValueError(f"Invalid kubelet sample for {name}")
+        if parts[0] in series[name]:
+            raise ValueError(f"Duplicate kubelet sample for {name}")
+        series[name][parts[0]] = parts[1]
+
+    output = []
+    for name, (kind, help_text) in METRICS.items():
+        if not series[name]:
+            raise ValueError(f"Missing kubelet samples for {name}")
+        output.append(f"# HELP {name} {help_text}")
+        output.append(f"# TYPE {name} {kind}")
+        output.extend(f"{labels} {value}" for labels, value in series[name].items())
+    stamp = "homelab_k3s_resource_metrics_timestamp_seconds"
+    output.append(f"# HELP {stamp} Unix time of the last successful kubelet resource collection.")
+    output.append(f"# TYPE {stamp} gauge")
+    output.append(f"{stamp} {now}")
+    return "\n".join(output) + "\n"
+
+
+if __name__ == "__main__":
+    node = socket.gethostname().split(".")[0]
+    metrics = subprocess.check_output([
+        "/usr/local/bin/k3s", "kubectl", "--request-timeout=8s", "get", "--raw",
+        f"/api/v1/nodes/{node}/proxy/metrics/resource",
+    ], text=True, timeout=10)
+    print(render(metrics, int(time.time())), end="")

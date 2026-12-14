@@ -1,0 +1,60 @@
+---
+# Called with a private, per-node alloy_state_dir and an optional frozen
+# Promtail positions file. Files migrate natively. The journal tailer in
+# Alloy 1.23 looks up a cursor under its component ID with an empty label key.
+- name: Create private collector state directories
+  ansible.builtin.file:
+    path: "{{ alloy_state_dir }}{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop: ["", /data, /data/loki.source.journal.ssh]
+
+- name: Inspect legacy positions on this node
+  ansible.builtin.stat:
+    path: "{{ alloy_legacy_path }}"
+  register: alloy_legacy
+
+- name: Inspect native positions before attempting migration
+  ansible.builtin.stat:
+    path: "{{ alloy_state_dir }}/data/loki.source.journal.ssh/positions.yml"
+  register: alloy_native
+
+- name: Migrate the saved positions once
+  when: alloy_legacy.stat.exists and not alloy_native.stat.exists
+  block:
+    - name: Read only the collector checkpoint
+      ansible.builtin.slurp:
+        src: "{{ alloy_legacy_path }}"
+      register: alloy_seed
+      no_log: true
+
+    - name: Require a valid SSH cursor and known log paths
+      ansible.builtin.assert:
+        that:
+          - offsets['cursor-ssh-auth'] | default('') | length > 0
+          - offsets.keys() | select('match', '^/var/log/') | list | length > 0
+        quiet: true
+      vars:
+        offsets: "{{ (alloy_seed.content | b64decode | from_yaml).positions }}"
+
+    - name: Freeze file offsets for the native Alloy importer
+      ansible.builtin.copy:
+        content: "{{ alloy_seed.content | b64decode }}"
+        dest: "{{ alloy_state_dir }}/promtail.yaml"
+        mode: '0600'
+        force: false
+      diff: false
+
+    - name: Seed the SSH cursor without replaying the journal
+      ansible.builtin.copy:
+        content: |
+          positions:
+            ? path: cursor-loki.source.journal.ssh
+              labels: ""
+            : {{ (alloy_seed.content | b64decode | from_yaml).positions['cursor-ssh-auth'] | to_json }}
+        dest: "{{ alloy_state_dir }}/data/loki.source.journal.ssh/positions.yml"
+        mode: '0600'
+        force: false
+      diff: false
