@@ -133,17 +133,34 @@ services:
         max-size: "10m"
         max-file: "2"
 
-  promtail-hub:
-    image: grafana/promtail:3.6.11@sha256:a761cb834cfaeee29745440d4884d6748f0a08d8f68928db1d707018c1dcfbe9
-    container_name: hub-promtail
+  alloy-hub:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    container_name: hub-alloy
     labels:
-      homelab.greis.dev.br/log-config: ${PROMTAIL_CONFIG_SHA:-local}
+      homelab.greis.dev.br/log-config: ${ALLOY_CONFIG_SHA:-local}
     restart: unless-stopped
-    command: -config.file=/etc/promtail/promtail-hub.yml
+    stop_grace_period: 60s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 200MiB
+    command:
+      - run
+      - --disable-reporting
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+      - /etc/alloy/hub.alloy
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/12345; printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '^HTTP/.* 200' <&3"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
     volumes:
       - /var/log/homelab-sso-audit:/var/log/homelab-sso-audit:ro
-      - /srv/hub/promtail-positions:/var/lib/promtail
-      - ./observability/promtail-hub.yml:/etc/promtail/promtail-hub.yml:ro
+      - /srv/hub/alloy:/var/lib/alloy
+      - ./observability/hub.alloy:/etc/alloy/hub.alloy:ro
       - /var/log/journal:/var/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
       - /srv/hub/traefik/logs:/var/log/traefik:ro
