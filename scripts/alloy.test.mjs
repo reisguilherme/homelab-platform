@@ -14,7 +14,7 @@ test('both collectors pin the same Alloy index and use durable offsets', () => {
   assert.ok(ds.includes('image: ' + image));
   assert.match(ds, /type: Directory\b/);
   assert.match(ds, /path: \/var\/lib\/homelab-alloy/);
-  assert.doesNotMatch(ds, /emptyDir|nodes\/proxy|privileged: true/);
+  assert.doesNotMatch(ds, /emptyDir|nodes\/proxy|privileged: true|DAC_READ_SEARCH/);
   for (const config of [hub(), node()]) {
     assert.match(config, /legacy_positions_file/);
     assert.match(config, /_COMM=sshd _COMM=sshd-session/);

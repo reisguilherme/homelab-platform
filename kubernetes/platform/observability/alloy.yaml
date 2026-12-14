@@ -82,7 +82,6 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-              add: ["DAC_READ_SEARCH"]
           resources:
             requests: {cpu: 25m, memory: 96Mi}
             limits: {memory: 256Mi}
