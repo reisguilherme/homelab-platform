@@ -1,0 +1,42 @@
+---
+- name: Check for IPMI devices, kernel interfaces and SMBIOS type 38 entries
+  ansible.builtin.shell: |
+    for path in /dev/ipmi* /sys/class/ipmi/ipmi* /sys/firmware/dmi/entries/38-*; do
+      if [ -e "$path" ]; then printf '%s\n' "$path"; fi
+    done
+  register: guest_ipmi_devices
+  changed_when: false
+  check_mode: false
+  when:
+    - inventory_hostname in ['homelab-hub', 'homelab-k3s']
+    - ansible_facts.virtualization_role | default('') == 'guest'
+    - ansible_facts.virtualization_type | default('') == 'kvm'
+
+- name: Retire OpenIPMI on KVM guests without IPMI hardware
+  when: guest_ipmi_devices is not skipped and guest_ipmi_devices.stdout == ''
+  block:
+    - name: Inspect OpenIPMI before changing its startup policy
+      ansible.builtin.command:
+        argv: [systemctl, show, openipmi.service, --property=LoadState, --property=ActiveState]
+      register: guest_openipmi
+      changed_when: false
+      check_mode: false
+
+    # Disable the generated SysV service before masking hides its init script from systemctl.
+    - name: Stop and disable OpenIPMI
+      ansible.builtin.systemd_service:
+        name: openipmi.service
+        state: stopped
+        enabled: false
+      when: "'LoadState=loaded' in guest_openipmi.stdout_lines"
+
+    - name: Clear the previous OpenIPMI startup failure
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, openipmi.service]
+      when: "'ActiveState=failed' in guest_openipmi.stdout_lines"
+
+    - name: Prevent OpenIPMI from starting on demand
+      ansible.builtin.systemd_service:
+        name: openipmi.service
+        masked: true
+      when: "'LoadState=loaded' in guest_openipmi.stdout_lines"

@@ -31,6 +31,10 @@
         state: present
         update_cache: true
 
+    - name: Manage OpenIPMI on the Hub guest
+      ansible.builtin.import_tasks: tasks/guest-openipmi.yml
+      tags: [guest_openipmi]
+
     - name: Ensure /etc/systemd/resolved.conf.d exists
       ansible.builtin.file:
         path: /etc/systemd/resolved.conf.d

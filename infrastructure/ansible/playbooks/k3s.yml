@@ -17,6 +17,10 @@
         state: present
         update_cache: true
 
+    - name: Manage OpenIPMI on the K3s guest
+      ansible.builtin.import_tasks: tasks/guest-openipmi.yml
+      tags: [guest_openipmi]
+
     - name: Install Intel media drivers and track extra modules with the Ubuntu generic kernel
       tags: [igpu]
       ansible.builtin.apt:
