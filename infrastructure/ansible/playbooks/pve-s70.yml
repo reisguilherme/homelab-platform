@@ -1,0 +1,113 @@
+---
+- name: Manage NVMe autonomous power transitions on the primary S70 Blade
+  hosts: pve01
+  become: true
+  gather_facts: false
+  vars:
+    s70_model: XPG GAMMIX S70 BLADE
+    s70_endpoint: "0000:01:00.0"
+    s70_rule: /etc/udev/rules.d/99-homelab-s70-apst.rules
+    # Zero disables APST on this controller. Set false in main to restore the kernel default.
+    s70_disable_apst: true
+
+  tasks:
+    - name: Check the physical host identity
+      ansible.builtin.command: hostname --short
+      register: s70_host
+      check_mode: false
+      changed_when: false
+      failed_when: s70_host.rc != 0 or s70_host.stdout != 'pve01'
+
+    - name: Discover the controller by model without sending an event
+      ansible.builtin.command:
+        argv: [udevadm, trigger, --dry-run, --verbose, --subsystem-match=nvme, "--attr-match=model={{ s70_model }}"]
+      register: s70_device
+      check_mode: false
+      changed_when: false
+
+    - name: Require exactly one matching controller on the expected PCI endpoint
+      ansible.builtin.assert:
+        that:
+          - s70_device.stdout_lines | length == 1
+          - s70_device.stdout is match('^/sys/devices/.+/' ~ (s70_endpoint | regex_escape) ~ '/nvme/nvme[0-9]+$')
+        fail_msg: Verify the S70 model and PCI mapping before changing the power policy.
+
+    - name: Read controller state, current tolerance and kernel default
+      ansible.builtin.command:
+        argv:
+          - cat
+          - "{{ s70_device.stdout }}/state"
+          - "{{ s70_device.stdout }}/power/pm_qos_latency_tolerance_us"
+          - /sys/module/nvme_core/parameters/default_ps_max_latency_us
+      register: s70_before
+      check_mode: false
+      changed_when: false
+
+    - name: Avoid overwriting an unrelated latency policy
+      ansible.builtin.assert:
+        that:
+          - s70_before.stdout_lines | length == 3
+          - s70_before.stdout_lines[0] == 'live'
+          - s70_before.stdout_lines[2] is match('^[1-9][0-9]*$')
+          - s70_before.stdout_lines[1] in ['0', s70_before.stdout_lines[2]]
+
+    - name: Persist the latency limit on controller discovery and reconnect
+      ansible.builtin.copy:
+        dest: "{{ s70_rule }}"
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          # Apply to the NVMe controller, never to a namespace or the secondary SSD.
+          ACTION=="add|change", SUBSYSTEM=="nvme", KERNELS=="{{ s70_endpoint }}", ATTR{model}=="{{ s70_model }}", ATTR{state}=="live", TEST=="power/pm_qos_latency_tolerance_us", ATTR{power/pm_qos_latency_tolerance_us}="0"
+      when: s70_disable_apst
+      register: s70_installed
+
+    - name: Remove the S70 rule when reverting the mitigation
+      ansible.builtin.file:
+        path: "{{ s70_rule }}"
+        state: absent
+      when: not s70_disable_apst
+      register: s70_removed
+
+    - name: Verify the installed rule before reloading udev
+      ansible.builtin.command:
+        argv: [udevadm, verify, "{{ s70_rule }}"]
+      when: s70_disable_apst and not ansible_check_mode
+      changed_when: false
+
+    - name: Reconcile the running controller without restarting it
+      vars:
+        s70_expected: "{{ '0' if s70_disable_apst else s70_before.stdout_lines[2] }}"
+        s70_drift: "{{ s70_before.stdout_lines[1] != (s70_expected | string) }}"
+      when: not ansible_check_mode
+      block:
+        - name: Load the reviewed rule set
+          ansible.builtin.command: udevadm control --reload
+          when: s70_installed.changed or s70_removed.changed or s70_drift
+
+        - name: Apply the rule only to this NVMe controller
+          ansible.builtin.command:
+            # A path alone would also send events to the namespace and its partitions.
+            argv:
+              - udevadm
+              - trigger
+              - --action=change
+              - --settle
+              - --subsystem-match=nvme
+              - "--attr-match=model={{ s70_model }}"
+              - "{{ s70_device.stdout }}"
+          when: s70_disable_apst and s70_drift
+
+        - name: Restore the kernel latency default on rollback
+          ansible.builtin.command:
+            argv: [tee, "{{ s70_device.stdout }}/power/pm_qos_latency_tolerance_us"]
+            stdin: "{{ s70_before.stdout_lines[2] }}"
+          when: not s70_disable_apst and s70_drift
+
+        - name: Confirm the live controller accepted the expected latency
+          ansible.builtin.command:
+            argv: [cat, "{{ s70_device.stdout }}/state", "{{ s70_device.stdout }}/power/pm_qos_latency_tolerance_us"]
+          register: s70_after
+          changed_when: false
+          failed_when: s70_after.rc != 0 or s70_after.stdout_lines != ['live', s70_expected | string]
