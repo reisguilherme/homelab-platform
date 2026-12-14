@@ -99,6 +99,7 @@
         - /srv/hub/alertmanager
 
     - name: Set non-root ownership on Hub observability data directories
+      tags: [hub_observability]
       ansible.builtin.file:
         path: "{{ item.path }}"
         state: directory
@@ -108,6 +109,7 @@
       loop:
         - { path: /srv/hub/prometheus, uid: "65534", gid: "65534" }
         - { path: /srv/hub/loki, uid: "10001", gid: "10001" }
+        - { path: /srv/hub/alertmanager, uid: "65534", gid: "65534" }
 
     - name: Synchronize declarative Hub Compose stack
       ansible.posix.synchronize:
@@ -119,6 +121,7 @@
           - "--exclude=/observability/prometheus/"
 
     - name: Stage the complete Prometheus configuration for validation
+      tags: [hub_observability]
       ansible.posix.synchronize:
         src: ../../hub/observability/prometheus/
         dest: /opt/homelab-hub/observability/prometheus-candidate/
@@ -143,6 +146,7 @@
     - ansible.builtin.meta: flush_handlers
 
     - name: Check whether private /opt/homelab-hub/.env is provisioned
+      tags: [hub_observability]
       ansible.builtin.stat:
         path: /opt/homelab-hub/.env
       register: hub_env
@@ -199,6 +203,7 @@
       when: hub_env.stat.exists
 
     - name: Validate and publish the Prometheus configuration and rules
+      tags: [hub_observability]
       when: hub_env.stat.exists
       block:
         - name: Validate the staged files with the configured Prometheus image

@@ -96,6 +96,7 @@
       when: not (ansible_check_mode and exporter_package.changed)
 
     - name: Collect physical host metrics with systemd
+      tags: [pve_host_collector]
       ansible.builtin.import_tasks: tasks/textfile.yml
       vars:
         metric_source: pve-host
