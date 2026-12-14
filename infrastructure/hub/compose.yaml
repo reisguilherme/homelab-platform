@@ -2,7 +2,7 @@ name: homelab-hub
 
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.3.7@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
     container_name: hub-traefik
     labels:
       homelab.greis.dev.br/static-config: ${TRAEFIK_CONFIG_SHA:-local}
@@ -26,7 +26,7 @@ services:
         max-file: "3"
 
   coredns:
-    image: coredns/coredns:1.12.0
+    image: coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
     container_name: hub-coredns
     restart: unless-stopped
     command: -conf /etc/coredns/Corefile
@@ -69,7 +69,7 @@ services:
         max-file: "3"
 
   prometheus:
-    image: prom/prometheus:v3.2.1
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: hub-prometheus
     restart: unless-stopped
     user: "65534:65534"
@@ -93,9 +93,14 @@ services:
         max-file: "3"
 
   pve-exporter:
-    image: prompve/prometheus-pve-exporter:3.5.0
+    image: prompve/prometheus-pve-exporter:3.12.0@sha256:e49466559449074596e762dd09c9a76c9be9b6a1ffacf7bc8ceb827169cb180e
     container_name: hub-pve-exporter
     restart: unless-stopped
+    # Keep the existing scrape scope and API permissions as collectors are added upstream.
+    command:
+      - --no-collector.subscription
+      - --no-collector.backup-info
+      - --no-collector.qdevice
     environment:
       PVE_USER: ${PVE_METRICS_USER:-prometheus@pve}
       PVE_TOKEN_NAME: ${PVE_METRICS_TOKEN_NAME:-metrics}
@@ -110,7 +115,7 @@ services:
         max-file: "2"
 
   loki:
-    image: grafana/loki:3.4.2
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: hub-loki
     restart: unless-stopped
     user: "10001:10001"
@@ -129,7 +134,7 @@ services:
         max-file: "2"
 
   promtail-hub:
-    image: grafana/promtail:3.4.2
+    image: grafana/promtail:3.6.11@sha256:a761cb834cfaeee29745440d4884d6748f0a08d8f68928db1d707018c1dcfbe9
     container_name: hub-promtail
     labels:
       homelab.greis.dev.br/log-config: ${PROMTAIL_CONFIG_SHA:-local}
@@ -152,7 +157,7 @@ services:
         max-file: "2"
 
   alertmanager:
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
     container_name: hub-alertmanager
     restart: unless-stopped
     command:

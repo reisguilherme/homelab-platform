@@ -16,6 +16,10 @@
   become: true
 
   tasks:
+    - name: Roll out only the requested Hub images
+      ansible.builtin.import_tasks: tasks/hub-images.yml
+      tags: [never, hub_images]
+
     - name: Install base packages and Docker prerequisites
       ansible.builtin.apt:
         name:

@@ -1,0 +1,57 @@
+---
+# Example: --tags hub_images --limit hub -e '{"hub_image_services":["pve-exporter"]}'
+- name: Require an explicit list of services for this wave
+  ansible.builtin.assert:
+    that:
+      - hub_image_services is defined
+      - hub_image_services is sequence and hub_image_services is not string and hub_image_services is not mapping
+      - hub_image_services | length > 0
+      - hub_image_services | difference(['coredns', 'pve-exporter', 'prometheus', 'alertmanager', 'loki', 'promtail-hub']) | length == 0
+
+- name: Validate and publish only the reviewed Compose manifest
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../hub/compose.yaml"
+    dest: /opt/homelab-hub/compose.yaml
+    owner: root
+    group: root
+    mode: '0644'
+    validate: >-
+      docker compose --project-directory /opt/homelab-hub
+      --env-file /opt/homelab-hub/.env -f %s config --quiet
+
+- name: Pull and validate the selected images before replacing running containers
+  environment:
+    TRAEFIK_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/traefik/traefik.yml', rstrip=false) | hash('sha256') }}"
+    PROMTAIL_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/observability/promtail-hub.yml', rstrip=false) | hash('sha256') }}"
+  block:
+    - name: Pull missing images for this wave
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', 'pull', '--policy', 'missing'] + hub_image_services }}"
+        chdir: /opt/homelab-hub
+
+    - name: Check service configurations or inspect binary capabilities
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', 'run', '--rm', '--no-deps', '--pull', 'never'] + item.args }}"
+        chdir: /opt/homelab-hub
+      loop:
+        - service: prometheus
+          args: [--entrypoint, /bin/promtool, prometheus, check, config, /etc/prometheus/prometheus.yml]
+        - service: alertmanager
+          args: [--entrypoint, /bin/amtool, alertmanager, check-config, /etc/alertmanager/alertmanager.yml]
+        - service: loki
+          args: [loki, -config.file=/etc/loki/loki-config.yml, -verify-config=true]
+        - service: promtail-hub
+          args: [promtail-hub, -config.file=/etc/promtail/promtail-hub.yml, -check-syntax]
+        - service: coredns
+          args: [coredns, -plugins]
+        - service: pve-exporter
+          args: [pve-exporter, --help]
+      loop_control:
+        label: "{{ item.service }}"
+      when: item.service in hub_image_services
+      changed_when: false
+
+    - name: Reconcile the selected services without restarting dependencies
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', 'up', '-d', '--no-deps', '--pull', 'never', '--wait', '--wait-timeout', '90'] + hub_image_services }}"
+        chdir: /opt/homelab-hub
