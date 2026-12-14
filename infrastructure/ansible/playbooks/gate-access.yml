@@ -99,6 +99,7 @@
 
 - name: Close the Hub socket and existing transport sessions before withdrawing access
   hosts: hub
+  tags: [gate_retire]
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -123,9 +124,12 @@
 
 - name: Release the guest sessions and batch mount before withdrawing the export
   hosts: k3s_nodes
+  tags: [gate_retire]
   become: true
   gather_facts: false
   any_errors_fatal: true
+  vars:
+    gate_mount_unit: 'srv-gate\x2dsftp-drop-batch.mount'
   tasks:
     - name: Check for the managed OpenSSH service
       ansible.builtin.stat:
@@ -133,18 +137,53 @@
       register: installed_gate_service
       when: not (gate_access_open | default(false) | bool)
 
-    - name: Close all Gate sessions and release the batch on a closed run
+    - name: Stop the dedicated OpenSSH instance
       when: not (gate_access_open | default(false) | bool) and installed_gate_service.stat.exists
+      ansible.builtin.systemd_service:
+        name: gate-sshd.service
+        state: stopped
+        enabled: false
+
+    - name: Check for the managed batch mount independently of the daemon
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ gate_mount_unit }}"
+      register: installed_gate_mount
+      when: not (gate_access_open | default(false) | bool)
+
+    - name: Unmount the delivery batch
+      when: not (gate_access_open | default(false) | bool) and installed_gate_mount.stat.exists
+      ansible.builtin.systemd_service:
+        name: "{{ gate_mount_unit }}"
+        state: stopped
+
+    - name: Retire the guest units only on an explicit retirement run
+      tags: [never, gate_retire]
+      when: not (gate_access_open | default(false) | bool)
       block:
-        - name: Stop the dedicated OpenSSH instance
+        - name: Identify failed Gate units left by the missing disk
+          ansible.builtin.command:
+            argv: [systemctl, list-units, --failed, --no-legend, --plain, --full]
+          register: failed_gate_units
+          changed_when: false
+          check_mode: false
+
+        - name: Clear only the failed Gate units
+          ansible.builtin.command:
+            argv: [systemctl, reset-failed, "{{ item }}"]
+          loop: ["gate-sshd.service", "{{ gate_mount_unit }}"]
+          when: item in failed_gate_units.stdout.split()
+
+        - name: Remove the retired Gate unit definitions
+          ansible.builtin.file:
+            path: "/etc/systemd/system/{{ item }}"
+            state: absent
+          loop: ["gate-sshd.service", "{{ gate_mount_unit }}"]
+          register: removed_gate_units
+
+        - name: Reload the unit definitions after retirement
           ansible.builtin.systemd_service:
-            name: gate-sshd.service
-            state: stopped
-            enabled: false
-        - name: Unmount the delivery batch
-          ansible.builtin.systemd_service:
-            name: 'srv-gate\x2dsftp-drop-batch.mount'
-            state: stopped
+            daemon_reload: true
+          when: removed_gate_units.changed
 
 - name: Withdraw the batch export before provisioning accounts for a closed delivery
   hosts: pve

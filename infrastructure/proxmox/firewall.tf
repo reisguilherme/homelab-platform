@@ -2,6 +2,7 @@ locals {
   hub_ip        = split("/", var.hub_ip_cidr)[0]
   k3s_ip        = split("/", var.k3s_ip_cidr)[0]
   k3s_worker_ip = split("/", var.k3s_worker_ip_cidr)[0]
+  cluster_lan   = "192.168.1.0/24"
 }
 
 resource "proxmox_virtual_environment_cluster_firewall" "cluster" {
@@ -81,6 +82,37 @@ resource "proxmox_virtual_environment_firewall_rules" "host" {
       dport   = "2049"
       enabled = true
     }
+  }
+
+  # These existing cluster and monitoring rules are independent of Gate.
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "Allow VXLAN64 vmbr1 stretch between pve01 and pve02"
+    source  = local.cluster_lan
+    proto   = "udp"
+    dport   = "4789"
+    enabled = true
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "Allow Corosync cluster traffic"
+    source  = local.cluster_lan
+    proto   = "udp"
+    dport   = "5404:5405"
+    enabled = true
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "Allow Hub observability over vmbr1"
+    source  = cidrsubnet(var.guest_gateway_cidr, 0, 0)
+    proto   = "tcp"
+    dport   = "8006,9100"
+    enabled = true
   }
 }
 
@@ -246,6 +278,14 @@ resource "proxmox_virtual_environment_firewall_rules" "k3s" {
       dport   = "2222"
       enabled = true
     }
+  }
+
+  rule {
+    type    = "in"
+    action  = "ACCEPT"
+    comment = "Allow all K3s cluster and Flannel VXLAN traffic from VM 300 worker"
+    source  = local.k3s_worker_ip
+    enabled = true
   }
 }
 
