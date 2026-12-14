@@ -1,0 +1,14 @@
+groups:
+  - name: intel-gpu
+    interval: 10s
+    rules:
+      # i915 reports cumulative busy nanoseconds per engine. Keep each engine
+      # separate: video, enhancement and render can be active simultaneously.
+      - record: intel_gpu_engine_busy_ratio
+        expr: |
+          clamp(
+            irate(intel_gpu_pmu_counter{job="intel-gpu-exporter",pmu=~"i915(_.*)?",family="engine",kind="busy"}[40s]) / 1e9,
+            0, 1
+          )
+          and on (job, instance) (intel_gpu_scrape_success{job="intel-gpu-exporter",source="pmu"} == 1)
+          and on (job, instance) (up{job="intel-gpu-exporter"} == 1)
