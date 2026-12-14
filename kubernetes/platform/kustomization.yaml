@@ -3,8 +3,13 @@ kind: Kustomization
 resources:
   - namespaces.yaml
   - secrets/dashboard-source.sops.yaml
-  - observability/promtail.yaml
+  - observability/alloy.yaml
   - observability/kube-state-metrics.yaml
   - observability/intel-gpu-exporter.yaml
   - observability/prometheus-mcp.yaml
   - traefik.yaml
+configMapGenerator:
+  - name: alloy-config
+    namespace: platform-observability
+    files:
+      - observability/k3s.alloy
