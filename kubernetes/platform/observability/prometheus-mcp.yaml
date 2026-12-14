@@ -20,7 +20,7 @@ spec:
         runAsGroup: 1000
       containers:
         - name: prometheus-mcp
-          image: ghcr.io/pab1it0/prometheus-mcp-server:1.1.3@sha256:a4f29dc1d793433768fb1a9baf4e685cf34136231a86e9355c04c8d776b85a35
+          image: ghcr.io/pab1it0/prometheus-mcp-server:1.6.2@sha256:3c3921301229618d0b00a46a06e3b0c25745b31855f16919cf7b4fa040d47ec6
           command:
             - /app/.venv/bin/python
             - -c
