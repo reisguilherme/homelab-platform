@@ -11,7 +11,9 @@
     "infrastructure/hub/compose.yaml",
     "kubernetes/platform/observability/*.yaml"
   ],
-  "dependencyDashboard": false,
+  "dependencyDashboard": {
+    "enabled": false
+  },
   "automerge": false,
   "autoApprove": false,
   "pinDigests": true,
