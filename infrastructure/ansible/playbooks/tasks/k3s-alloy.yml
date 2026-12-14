@@ -1,0 +1,35 @@
+---
+- name: Locate the current node's Promtail pod before Flux prunes its emptyDir
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - -n
+      - platform-observability
+      - get
+      - pods
+      - -l
+      - app.kubernetes.io/name=promtail
+      - --field-selector
+      - "spec.nodeName={{ ansible_hostname }},status.phase=Running"
+      - -o
+      - "jsonpath={.items[*].metadata.uid}"
+  register: legacy_pod
+  changed_when: false
+  check_mode: false
+
+- name: Require an unambiguous local checkpoint
+  ansible.builtin.assert:
+    that:
+      - legacy_pod.stdout == '' or legacy_pod.stdout is match('^[a-f0-9-]{36}$')
+
+- name: Prepare the hostPath and import the previous collector offsets
+  ansible.builtin.import_tasks: alloy-state.yml
+  vars:
+    alloy_state_dir: /var/lib/homelab-alloy
+    alloy_legacy_path: "/var/lib/kubelet/pods/{{ legacy_pod.stdout | default('absent', true) }}/volumes/kubernetes.io~empty-dir/run/positions.yaml"
+
+- name: Fail closed if the running collector has no checkpoint
+  ansible.builtin.assert:
+    that:
+      - legacy_pod.stdout == '' or alloy_legacy.stat.exists

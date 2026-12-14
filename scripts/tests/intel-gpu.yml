@@ -1,0 +1,50 @@
+rule_files:
+  - ../../infrastructure/hub/observability/prometheus/rules/intel-gpu.yml
+evaluation_interval: 10s
+tests:
+  - name: Keep individual engine ratios and remove stale data on scrape failures
+    interval: 10s
+    input_series:
+      - series: 'up{job="intel-gpu-exporter",instance="node"}'
+        values: '1 1 1 1 0 1 1 1'
+      - series: 'intel_gpu_scrape_success{job="intel-gpu-exporter",instance="node",source="pmu"}'
+        values: '1 1 1 0 1 1 1 stale'
+      - series: 'intel_gpu_pmu_counter{job="intel-gpu-exporter",instance="node",pmu="i915_0000_01_00.0",event="vcs0-busy",family="engine",engine="vcs0",kind="busy"}'
+        values: '0 1000000000 5000000000 7000000000 9000000000 1000000000 12000000000 stale'
+      - series: 'intel_gpu_pmu_counter{job="intel-gpu-exporter",instance="node",pmu="i915_0000_01_00.0",event="vcs1-busy",family="engine",engine="vcs1",kind="busy"}'
+        values: '0 2000000000 4000000000 6000000000 8000000000 8000000000 8000000000 stale'
+      - series: 'intel_gpu_pmu_counter{job="intel-gpu-exporter",instance="node",pmu="i915_0000_01_00.0",event="vcs0-wait",family="engine",engine="vcs0",kind="wait"}'
+        values: '0 10000000000 20000000000 30000000000 40000000000 50000000000 60000000000 stale'
+    promql_expr_test:
+      - expr: intel_gpu_engine_busy_ratio
+        eval_time: 0s
+        exp_samples: []
+      - expr: 100 * max(intel_gpu_engine_busy_ratio)
+        eval_time: 20s
+        exp_samples:
+          - labels: '{}'
+            value: 40
+      - expr: count(intel_gpu_engine_busy_ratio)
+        eval_time: 20s
+        exp_samples:
+          - labels: '{}'
+            value: 2
+      - expr: intel_gpu_engine_busy_ratio
+        eval_time: 30s
+        exp_samples: []
+      - expr: intel_gpu_engine_busy_ratio
+        eval_time: 40s
+        exp_samples: []
+      - expr: 100 * max(intel_gpu_engine_busy_ratio)
+        eval_time: 50s
+        exp_samples:
+          - labels: '{}'
+            value: 10
+      - expr: 100 * max(intel_gpu_engine_busy_ratio)
+        eval_time: 60s
+        exp_samples:
+          - labels: '{}'
+            value: 100
+      - expr: intel_gpu_engine_busy_ratio
+        eval_time: 70s
+        exp_samples: []

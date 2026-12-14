@@ -6,7 +6,7 @@
       - hub_image_services is defined
       - hub_image_services is sequence and hub_image_services is not string and hub_image_services is not mapping
       - hub_image_services | length > 0
-      - hub_image_services | difference(['coredns', 'pve-exporter', 'prometheus', 'alertmanager', 'loki', 'promtail-hub']) | length == 0
+      - hub_image_services | difference(['coredns', 'pve-exporter', 'prometheus', 'alertmanager', 'loki', 'alloy-hub']) | length == 0
 
 - name: Validate and publish only the reviewed Compose manifest
   ansible.builtin.copy:
@@ -22,7 +22,7 @@
 - name: Pull and validate the selected images before replacing running containers
   environment:
     TRAEFIK_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/traefik/traefik.yml', rstrip=false) | hash('sha256') }}"
-    PROMTAIL_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/observability/promtail-hub.yml', rstrip=false) | hash('sha256') }}"
+    ALLOY_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/observability/hub.alloy', rstrip=false) | hash('sha256') }}"
   block:
     - name: Pull missing images for this wave
       ansible.builtin.command:
@@ -40,8 +40,8 @@
           args: [--entrypoint, /bin/amtool, alertmanager, check-config, /etc/alertmanager/alertmanager.yml]
         - service: loki
           args: [loki, -config.file=/etc/loki/loki-config.yml, -verify-config=true]
-        - service: promtail-hub
-          args: [promtail-hub, -config.file=/etc/promtail/promtail-hub.yml, -check-syntax]
+        - service: alloy-hub
+          args: [alloy-hub, validate, /etc/alloy/hub.alloy]
         - service: coredns
           args: [coredns, -plugins]
         - service: pve-exporter

@@ -1,0 +1,13 @@
+---
+# The shared oneshot unit publishes by atomic rename and removes stale data
+# on failure. Only the service runs as root, using K3s' local kubeconfig.
+- name: Collect kubelet resource metrics on the K3s server
+  ansible.builtin.import_tasks: textfile.yml
+  vars:
+    metric_source: k3s-resource-metrics
+
+- name: Verify the collector through its systemd unit after installation
+  ansible.builtin.systemd_service:
+    name: homelab-textfile@k3s-resource-metrics.service
+    state: started
+  when: not ansible_check_mode and installed_collector.changed

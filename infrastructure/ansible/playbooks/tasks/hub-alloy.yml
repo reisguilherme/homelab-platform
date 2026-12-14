@@ -1,0 +1,109 @@
+---
+- name: Deploy the reviewed Compose file without recreating unrelated services
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../hub/compose.yaml"
+    dest: /opt/homelab-hub/compose.yaml
+    mode: "0644"
+    validate: >-
+      docker compose --project-directory /opt/homelab-hub
+      --env-file /opt/homelab-hub/.env -f %s config --quiet
+
+- name: Publish the reviewed collector graph
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../hub/observability/hub.alloy"
+    dest: /opt/homelab-hub/observability/hub.alloy
+    mode: "0644"
+
+- name: Restrict the state directory before the first container mount
+  ansible.builtin.file:
+    path: /srv/hub/alloy
+    state: directory
+    mode: '0700'
+    owner: root
+    group: root
+
+- name: Pull and check the collector before interrupting the old one
+  ansible.builtin.command:
+    chdir: /opt/homelab-hub
+    argv: [docker, compose, run, --rm, --no-deps, --pull, missing, alloy-hub, validate, /etc/alloy/hub.alloy]
+  changed_when: false
+
+- name: Detect the previous collector
+  ansible.builtin.command:
+    argv: [docker, ps, --filter, 'name=^/hub-promtail$', --quiet]
+  register: hub_promtail
+  changed_when: false
+
+- name: Reconcile the collector with a single writer and durable state
+  vars:
+    alloy_state_dir: /srv/hub/alloy
+    alloy_legacy_path: /srv/hub/promtail-positions/positions.yaml
+  block:
+    - name: Flush the final Promtail checkpoint
+      ansible.builtin.command: docker stop --time 60 hub-promtail
+      when: hub_promtail.stdout | length > 0
+
+    - name: Initialize permanent positions and migrate files and journal
+      ansible.builtin.import_tasks: alloy-state.yml
+
+    - name: Require the checkpoint before retiring a live collector
+      ansible.builtin.assert:
+        that: hub_promtail.stdout == '' or alloy_legacy.stat.exists
+
+    - name: Seed Docker cursors for active containers
+      when: alloy_legacy.stat.exists and not alloy_native.stat.exists
+      block:
+        - name: Read container identifiers and names without inspecting their environments
+          ansible.builtin.command:
+            argv: [docker, ps, --no-trunc, --format, "{{ '{{.ID}} {{.Names}}' }}"]
+          changed_when: false
+          register: hub_containers
+
+        - name: Read the checkpoint for Docker
+          ansible.builtin.slurp:
+            src: "{{ alloy_legacy_path }}"
+          register: hub_checkpoint
+          no_log: true
+
+        - name: Create Docker cursor directory
+          ansible.builtin.file:
+            path: "{{ alloy_state_dir }}/data/loki.source.docker.hub"
+            state: directory
+            mode: '0700'
+
+        - name: Initialize missing Docker offsets using the exact discovery label set
+          ansible.builtin.template:
+            src: alloy-docker-positions.yml.j2
+            dest: "{{ alloy_state_dir }}/data/loki.source.docker.hub/positions.yml"
+            mode: '0600'
+            force: false
+          diff: false
+          vars:
+            offsets: "{{ (hub_checkpoint.content | b64decode | from_yaml).positions }}"
+
+    - name: Start Alloy and wait for readiness
+      ansible.builtin.command:
+        chdir: /opt/homelab-hub
+        argv: [docker, compose, up, -d, --no-deps, --wait, --wait-timeout, "90", alloy-hub]
+      environment:
+        ALLOY_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/observability/hub.alloy', rstrip=false) | hash('sha256') }}"
+      register: hub_alloy_up
+      changed_when: "'Started' in hub_alloy_up.stderr or 'Recreated' in hub_alloy_up.stderr"
+
+  rescue:
+    - name: Return to the previous collector if the migration failed
+      when: hub_promtail.stdout | length > 0
+      block:
+        - name: Stop the candidate if it was created
+          ansible.builtin.command:
+            cmd: docker compose stop alloy-hub
+            chdir: /opt/homelab-hub
+        - name: Resume Promtail with its original read positions
+          ansible.builtin.command: docker start hub-promtail
+    - name: Surface collection failures to the operator
+      ansible.builtin.fail:
+        msg: "Collector reconciliation failed during {{ ansible_failed_task.name }}. Review the failed task before retrying."
+
+- name: Remove only the retired container after Alloy is ready
+  ansible.builtin.command: docker rm hub-promtail
+  when: hub_promtail.stdout | length > 0

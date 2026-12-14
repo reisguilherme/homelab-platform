@@ -116,7 +116,7 @@ def publish_events(db, users, allowed, oidc_targets, spool):
             events.append((when, name, "oidc_grant", oidc_targets[client], "Desconhecida"))
     now = datetime.now(timezone.utc)
     if events:
-        # Rotation by collection day keeps the number of files watched by Promtail bounded.
+        # Rotation by collection day keeps the number of files watched by Alloy bounded.
         path = spool / f"{now.date()}.jsonl"
         with path.open("a+b") as stream:
             # Recover a partial final line following a crash.

@@ -155,6 +155,18 @@
       ansible.builtin.import_tasks: tasks/k3s-kubeconfig.yml
       tags: [kubeconfig_permissions]
 
+    - name: Export kubelet resource usage through the existing node collector
+      ansible.builtin.import_tasks: tasks/k3s-resource-metrics.yml
+      tags: [k3s_resource_metrics]
+
+    - name: Pin the GPU collector before the read-only Kubernetes mount
+      ansible.builtin.import_tasks: tasks/intel-gpu-exporter.yml
+      tags: [intel_gpu_exporter]
+
+    - name: Prepare persistent log offsets before bootstrapping Flux
+      ansible.builtin.import_tasks: tasks/k3s-alloy.yml
+      tags: [alloy_state]
+
     - name: Install pinned Flux CLI compatible with K3s version
       ansible.builtin.shell: |
         set -euo pipefail

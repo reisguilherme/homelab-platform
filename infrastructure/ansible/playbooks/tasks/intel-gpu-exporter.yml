@@ -1,0 +1,23 @@
+---
+# Install the upstream binary before Flux reconciles the read-only file mount.
+# Version the path so an upgrade never replaces the binary of a running pod.
+- name: Install the i915 metrics collector on the Intel node
+  when: ansible_hostname == 'homelab-k3s'
+  block:
+    - name: Ensure the local executable directory exists
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Verify and install the amd64 Intel GPU exporter
+      ansible.builtin.get_url:
+        url: https://github.com/xsaveopt/intel_gpu_exporter/releases/download/v0.0.1/intel_gpu_exporter_linux_amd64
+        checksum: sha256:fb5c1abacd4f9368efec8ed0216bcf59c0bff140d72037accce8a376530eabf5
+        dest: /usr/local/libexec/intel-gpu-exporter-v0.0.1
+        owner: root
+        group: root
+        mode: "0555"
+        timeout: 45

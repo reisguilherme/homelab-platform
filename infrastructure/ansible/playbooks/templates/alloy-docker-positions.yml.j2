@@ -1,0 +1,11 @@
+# Alloy indexes Docker timestamps by cursor ID and the sorted discovery labels.
+positions:
+{% for row in hub_containers.stdout_lines %}
+{% set id, name = row.split() %}
+{% set key = 'cursor-' ~ id %}
+{% if key in offsets %}
+  ? path: {{ key }}
+    labels: '{__meta_docker_container_id="{{ id }}", container="{{ name }}", host="homelab-hub"}'
+  : "{{ offsets[key] | int }}"
+{% endif %}
+{% endfor %}
