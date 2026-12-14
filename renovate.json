@@ -1,0 +1,67 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "docker-compose",
+    "kubernetes"
+  ],
+  "includePaths": [
+    "infrastructure/hub/compose.yaml",
+    "kubernetes/platform/observability/*.yaml"
+  ],
+  "dependencyDashboard": false,
+  "automerge": false,
+  "autoApprove": false,
+  "pinDigests": true,
+  "separateMajorMinor": true,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 3,
+  "timezone": "America/Sao_Paulo",
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^kubernetes/platform/observability/[^/]+\\.yaml$/"
+    ]
+  },
+  "packageRules": [
+    {
+      "matchDatasources": [
+        "kubernetes-api"
+      ],
+      "enabled": false
+    },
+    {
+      "matchFileNames": [
+        "infrastructure/hub/compose.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "Hub"
+    },
+    {
+      "matchFileNames": [
+        "kubernetes/platform/observability/*.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "K3s observability"
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": null,
+      "automerge": false,
+      "autoApprove": false
+    }
+  ]
+}
