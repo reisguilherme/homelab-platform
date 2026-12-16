@@ -6,7 +6,7 @@ http:
   routers:
     # Rotas preparadas para eventual exposição pública futura (ex.: túnel Pangolin/VPS)
     spokes-external-ready:
-      rule: "Host(`jellyfin.greis.dev.br`) || Host(`jellyseerr.greis.dev.br`)"
+      rule: "Host(`jellyfin.greis.dev.br`) || Host(`jellyseerr.greis.dev.br`) || Host(`seerr.greis.dev.br`)"
       entryPoints: ["websecure"]
       middlewares: ["private-network-only", "security-headers"]
       service: k3s-ingress
