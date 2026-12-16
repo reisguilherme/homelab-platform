@@ -2,7 +2,7 @@ name: homelab-hub
 
 services:
   traefik:
-    image: traefik:v3.3.7@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
+    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
     container_name: hub-traefik
     labels:
       homelab.greis.dev.br/static-config: ${TRAEFIK_CONFIG_SHA:-local}
@@ -45,7 +45,7 @@ services:
         max-file: "2"
 
   authelia:
-    image: authelia/authelia:4.38.19@sha256:46021dc20efdcc5cdc38a29e3050b8835429a155ae6215388ed3b793a02eb0ab
+    image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
     container_name: hub-authelia
     restart: unless-stopped
     security_opt:
