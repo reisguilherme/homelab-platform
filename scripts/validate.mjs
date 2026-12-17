@@ -13,7 +13,6 @@ const KUSTOMIZE_DIRS = [
   "kubernetes/clusters/homelab",
   "kubernetes/platform",
   "kubernetes/spokes-registry",
-  "kubernetes/spokes-registry/vaultwarden",
   "kubernetes/templates/spoke-starter",
 ];
 

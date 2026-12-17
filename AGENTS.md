@@ -25,7 +25,7 @@ Antes de qualquer commit em `homelab-platform`:
 node scripts/validate.mjs
 ```
 
-O validador verifica ausência de pastas temporárias e segredos em texto claro e executa `kubectl kustomize` em todos os diretórios Kubernetes (`clusters/homelab`, `platform`, `spokes-registry`, `spokes-registry/vaultwarden` e `templates/spoke-starter`).
+O validador verifica ausência de pastas temporárias e segredos em texto claro e executa `kubectl kustomize` em `clusters/homelab`, `platform`, `spokes-registry` e `templates/spoke-starter`.
 
 ## Como Registrar um Novo Spoke
 

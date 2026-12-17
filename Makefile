@@ -7,7 +7,6 @@ kustomize:
 	kubectl kustomize kubernetes/clusters/homelab > /dev/null
 	kubectl kustomize kubernetes/platform > /dev/null
 	kubectl kustomize kubernetes/spokes-registry > /dev/null
-	kubectl kustomize kubernetes/spokes-registry/vaultwarden > /dev/null
 	kubectl kustomize kubernetes/templates/spoke-starter > /dev/null
 
 tofu-validate:

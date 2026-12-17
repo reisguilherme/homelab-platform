@@ -21,7 +21,6 @@ flowchart TB
         S0["Namespace spoke-dashboard (homelab-dashboard)"]
         S1["Namespace spoke-mediaserver (homelab-mediaserver)"]
         S2["Namespace spoke-hermes (homelab-hermes)"]
-        S3["Namespace spoke-vaultwarden (pronto p/ ativar)"]
     end
     PVE --> HUB
     PVE --> K3S
@@ -49,7 +48,7 @@ Cada serviço exige login nativo. No Proxmox, use `root@pam` pela interface priv
 | `infrastructure/hub/` | Docker Compose da `VM 100`: Traefik, CoreDNS, Prometheus, Loki, Grafana Alloy, Alertmanager e PVE Exporter. |
 | `kubernetes/clusters/homelab/` | Entrypoints raiz do FluxCD (`platform` + `spokes-registry`) com descriptografia `SOPS/Age`. |
 | `kubernetes/platform/` | Namespaces de plataforma, `alloy`, `intel-gpu-exporter`, `kube-state-metrics` e `prometheus-mcp` (somente leitura para o Hermes). |
-| `kubernetes/spokes-registry/` | Registro declarativo dos Spokes (`dashboard`, `mediaserver`, `hermes` e `vaultwarden` pronto para ativação). |
+| `kubernetes/spokes-registry/` | Registro declarativo dos Spokes `dashboard`, `mediaserver` e `hermes`. |
 | `kubernetes/templates/spoke-starter/` | Template padrão (**Spoke Factory**) para criar novos Spokes em minutos. |
 | `docs/` | ADRs arquiteturais (`docs/adr/`) e o roteiro de virada assistida (`docs/cutover-runbook.md`). |
 
