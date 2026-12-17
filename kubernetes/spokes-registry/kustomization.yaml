@@ -4,8 +4,5 @@ resources:
   - mediaserver.yaml
   - hermes.yaml
   - dashboard.yaml
-  # Paused until pve02 worker node and private repository deploy keys/digests are ready:
-  # - overseer.yaml
-  # - kanban.yaml
   # Ativar na Etapa 5.5 após validar o cutover do Mediaserver e Hermes:
   # - ./vaultwarden

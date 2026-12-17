@@ -11,14 +11,6 @@ http:
       middlewares: ["private-network-only", "security-headers"]
       service: k3s-ingress
 
-    # A aplicação verifica a assinatura da ingestão.
-    hermes-meeting-ingest:
-      rule: "Host(`hermes.greis.dev.br`) && Path(`/webhooks/meeting-chunk`) && Method(`POST`)"
-      priority: 50
-      entryPoints: ["websecure"]
-      middlewares: ["private-network-only", "security-headers"]
-      service: k3s-ingress
-
     # Exceção LAN HTTP para Smart TVs da casa (sem prefixo)
     spokes-lan-tv:
       rule: "PathPrefix(`/`)"

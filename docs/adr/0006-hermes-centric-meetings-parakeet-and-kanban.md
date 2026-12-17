@@ -1,6 +1,6 @@
 # ADR-0006: Consolidação Hermes-Centric de Reuniões Near-Real-Time, Parakeet STT (ONNX INT8 CPU), Widget de Triagem e Kanban SPA Dedicado
 
-- **Status:** Aceito (Atualiza [ADR-0005](0005-hermes-domain-isolated-sdd-profiles.md))
+- **Status** — Arquivado. O piloto foi encerrado e a arquitetura anterior do [ADR-0005](0005-hermes-domain-isolated-sdd-profiles.md) permanece inativa. O Hermes usa um único container de aplicação para Web, WhatsApp e API interna, com transcrição de áudio via OpenAI.
 - **Contexto:** A arquitetura multi-spoke considerada anteriormente distribuía o fluxo de captura de reuniões e gestão de tarefas por três Spokes separados (`spoke-overseer`, `spoke-kanban` com Kaneo + PostgreSQL 16 e `spoke-hermes`), exigindo dois adaptadores MCP dedicados (`overseer-mcp` e `kanban-mcp`), ingestão via WebSocket de PCM bruto, banco relacional adicional com `CronJob` de backup e manutenção de três repositórios e pipelines CI/CD distintos. Esse desenho introduzia múltiplos pontos de falha, maior consumo basal de memória (~1,5 GiB idle / ~4,3 GiB pico fora o Hermes) e duplicação de motores Parakeet entre o `spoke-overseer` e o STT do WhatsApp no Hermes. Paralelamente, o Hermes Agent (`v0.23.3+`) já oferece nativamente `TranscriptionProvider` plugável (`stt.provider`), adaptador de webhooks com HMAC-V2 e pré-processamento por script (`platforms.webhook`), banco Kanban SQLite WAL nativo (`kanban.db`) com boards múltiplos e APIs de plugin do dashboard (`/api/plugins/*`).
 
 ## Decisão
