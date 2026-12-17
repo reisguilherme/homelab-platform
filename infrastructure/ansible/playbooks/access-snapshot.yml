@@ -47,7 +47,7 @@
       ansible.builtin.shell: |
         set -euo pipefail
         umask 077
-        python3 - <<'PY' | sops encrypt --age {{ recipient | quote }} --input-type binary --output-type json > {{ encrypted }}.partial
+        python3 - <<'PY' | sops encrypt --filename-override hub.tar.gz --age {{ recipient | quote }} --input-type binary --output-type json > {{ encrypted }}.partial
         import io, sqlite3, sys, tarfile
         src = sqlite3.connect("file:/srv/hub/authelia/db.sqlite3?mode=ro", uri=True)
         dest = sqlite3.connect(":memory:")
@@ -88,7 +88,10 @@
                          "opt/homelab-hub/authelia/configuration.yml", "srv/hub/authelia/users_database.yml"):
                 assert archive.getmember(name).size > 0
             db = sqlite3.connect(":memory:")
-            db.deserialize(archive.extractfile("srv/hub/authelia/db.sqlite3").read())
+            data = bytearray(archive.extractfile("srv/hub/authelia/db.sqlite3").read())
+            # In-memory SQLite cannot open WAL mode. The online backup has no external WAL.
+            data[18:20] = b"\x01\x01"
+            db.deserialize(bytes(data))
             assert db.execute("pragma integrity_check").fetchall() == [("ok",)]
         PY
         sha256sum hub.sops.json pve01.tar.gz.age > SHA256SUMS
