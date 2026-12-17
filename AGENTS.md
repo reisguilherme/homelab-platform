@@ -9,7 +9,7 @@ Este repositório define a **Camada 0 (Proxmox VE)** e a **Camada 1 (HUB — `VM
   - `infrastructure/ansible/`: Playbooks idempotentes para Ubuntu 24.04 (`hub` com Docker + Tailscale; `k3s` com mounts UUID via `systemd RequiresMountsFor`, `/dev/dri`, K3s, `sops-age` e `flux bootstrap`).
   - `infrastructure/hub/` contém os sete serviços da VM 100 — Traefik com ACME Cloudflare DNS-01 `*.greis.dev.br`, CoreDNS Split-DNS, Prometheus, Loki, Grafana Alloy, Alertmanager e PVE Exporter.
   - Traefik limita a origem pela rede privada. Cada serviço autentica `root` no próprio domínio. No PVE, preservar `root@pam`, acesso SSH por chave e a conta técnica `prometheus@pve`.
-  - `kubernetes/`: Bootstrap FluxCD (`clusters/homelab/`), agentes de observabilidade e `prometheus-mcp` (`platform/`), registro de Spokes (`spokes-registry/`) e blueprint `templates/spoke-starter/`.
+  - `kubernetes/` reúne o bootstrap FluxCD (`clusters/homelab/`), os agentes de observabilidade e os serviços internos `prometheus-mcp` e `ops-mcp` (`platform/`), o registro de Spokes (`spokes-registry/`) e o modelo `templates/spoke-starter/`. O código de `ops-mcp/` segue os [limites de operação](README.md#operações-pelo-hermes).
   - `docs/`: ADRs (`docs/adr/`) e runbook de cutover (`docs/cutover-runbook.md`).
 - **O que é PROIBIDO aqui:**
   - Nunca colocar código, manifests de aplicação, regexes de API, flags de cookie ou regras de negócio específicas de um Spoke (como Jellyfin, \*arr ou Hermes) neste repositório.

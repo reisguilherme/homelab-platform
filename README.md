@@ -17,7 +17,8 @@ flowchart TB
     end
     subgraph K3S["VM 200: homelab-k3s (10,0 GiB RAM)"]
         IN["Traefik K3s"]
-        FLUX["FluxCD + SOPS/Age + Grafana Alloy + Prometheus-MCP"]
+        FLUX["FluxCD + SOPS/Age + Grafana Alloy"]
+        MCP["platform-observability<br/>prometheus-mcp + ops-mcp"]
         S0["Namespace spoke-dashboard (homelab-dashboard)"]
         S1["Namespace spoke-mediaserver (homelab-mediaserver)"]
         S2["Namespace spoke-hermes (homelab-hermes)"]
@@ -30,6 +31,8 @@ flowchart TB
     IN --> S0
     IN --> S1
     IN --> S2
+    S2 -->|"MCP interno"| MCP
+    MCP -->|"ops-mcp"| FLUX
     OBS -.->|"Scrape & Logs"| K3S
 ```
 
@@ -47,10 +50,27 @@ Cada serviço exige login nativo. No Proxmox, use `root@pam` pela interface priv
 | `infrastructure/ansible/` | Playbooks Ansible: bootstrap da `homelab-hub`, mounts UUID com `RequiresMountsFor`, K3s e FluxCD + SOPS/Age. |
 | `infrastructure/hub/` | Docker Compose da `VM 100`: Traefik, CoreDNS, Prometheus, Loki, Grafana Alloy, Alertmanager e PVE Exporter. |
 | `kubernetes/clusters/homelab/` | Entrypoints raiz do FluxCD (`platform` + `spokes-registry`) com descriptografia `SOPS/Age`. |
-| `kubernetes/platform/` | Namespaces de plataforma, `alloy`, `intel-gpu-exporter`, `kube-state-metrics` e `prometheus-mcp` (somente leitura para o Hermes). |
+| `kubernetes/platform/` | Namespaces, `alloy`, `intel-gpu-exporter`, `kube-state-metrics`, `prometheus-mcp` para consultas e `ops-mcp` para operações restritas. |
+| `ops-mcp/` | Serviço MCP interno do Hermes, testes e Dockerfile. |
 | `kubernetes/spokes-registry/` | Registro declarativo dos Spokes `dashboard`, `mediaserver` e `hermes`. |
 | `kubernetes/templates/spoke-starter/` | Template padrão (**Spoke Factory**) para criar novos Spokes em minutos. |
 | `docs/` | ADRs arquiteturais (`docs/adr/`) e o roteiro de virada assistida (`docs/cutover-runbook.md`). |
+
+## Operações pelo Hermes
+
+O Hermes acessa o `ops-mcp` em `http://ops-mcp.platform-observability.svc.cluster.local:8085/mcp` com `OPS_MCP_HERMES_TOKEN`. A [política de rede](kubernetes/platform/observability/ops-mcp.yaml) aceita apenas o pod do Hermes. O serviço consulta inventário, Flux, Prometheus, Loki e PRs do Renovate. A contagem do Compose indica contêineres em execução. Métricas ausentes ou antigas retornam `null`.
+
+O [RBAC e a política de admissão](kubernetes/platform/observability/ops-mcp-access.yaml) impedem acesso a Secrets e restringem alterações diretas à solicitação de reconciliação e à pausa ou retomada das Kustomizations dos três Spokes. Cada escrita exige prévia e aprovação humana. O `confirm_token` vale cinco minutos, uma operação e uma revisão.
+
+Os dois tokens GitHub opcionais estão ausentes. Sem `OPS_GITHUB_READ_TOKEN`, as consultas ao GitHub e a verificação da revisão para reconciliar ficam limitadas aos repositórios públicos. Sem `OPS_GITHUB_WRITE_TOKEN`, ficam bloqueados reinícios, Jobs, edições de configuração e reversões via Git. Para habilitá-los, use credenciais dedicadas no Secret `ops-mcp-secrets` com SOPS/Age. Restrinja a escrita aos Spokes e nunca reutilize o token do Renovate.
+
+Após publicar uma alteração em `main`, o serviço acompanha a reconciliação e a prontidão por até 90 segundos. Em caso de falha, tenta reverter o próprio commit. Se houver conflito com outra revisão, exige intervenção manual.
+
+Para testar sem acesso ao cluster, use Git, Node.js e Python com as dependências de `ops-mcp/requirements.txt` instaladas em um ambiente virtual fora do repositório.
+
+```bash
+(cd ops-mcp && python -B -m unittest discover -v -s tests)
+```
 
 ## Validação Local
 
