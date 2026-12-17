@@ -56,6 +56,15 @@ Cada serviço exige login nativo. No Proxmox, use `root@pam` pela interface priv
 | `kubernetes/templates/spoke-starter/` | Template padrão (**Spoke Factory**) para criar novos Spokes em minutos. |
 | `docs/` | ADRs arquiteturais (`docs/adr/`) e o roteiro de virada assistida (`docs/cutover-runbook.md`). |
 
+## Armazenamento do Proxmox
+
+O [coletor do PVE](infrastructure/ansible/playbooks/files/homelab-pve-host) é instalado pelo playbook `pve.yml` com a tag `pve_host_collector`. A cada minuto o serviço `homelab-textfile@pve-host` publica atomicamente os valores para o Node Exporter. O Prometheus consulta o job `pve-host` a cada 30 segundos.
+
+- `pve_nvme_media_errors`, `pve_nvme_temperature_celsius` e `pve_nvme_percentage_used` vêm do SMART. Os rótulos identificam o controlador e um nome curto do modelo. A [regra S70BladeMediaErrors](infrastructure/hub/observability/prometheus/rules/storage.yml) envia um alerta crítico ao Alertmanager quando o total do S70 Blade supera 16. O receptor padrão não tem webhook externo.
+- `pve_nvme_timeouts_total` e `pve_nvme_resets_total` contam eventos do kernel mantidos no journal do boot atual. Reinícios ou expiração do journal podem reduzir as contagens.
+- `pve_vzdump_last_timestamp_seconds` é o fim em tempo Unix da última tarefa de backup concluída no nó. `pve_vzdump_last_success` vale 1 para OK e 0 para outro resultado. Esses valores descrevem a tarefa inteira.
+- `pve_host_collect_success` indica se a coleta de cada fonte funcionou. Uma falha omite os dados indisponíveis. O MCP descarta leituras com erro de textfile, exportador fora do ar ou arquivo com 180 segundos ou mais. Valide o limiar com `promtool test rules scripts/storage-rules.test.yml`.
+
 ## Operações pelo Hermes
 
 O Hermes acessa o `ops-mcp` em `http://ops-mcp.platform-observability.svc.cluster.local:8085/mcp` com `OPS_MCP_HERMES_TOKEN`. A [política de rede](kubernetes/platform/observability/ops-mcp.yaml) aceita apenas o pod do Hermes. O serviço consulta inventário, Flux, Prometheus, Loki e PRs do Renovate. A contagem do Compose indica contêineres em execução. Métricas ausentes ou antigas retornam `null`.

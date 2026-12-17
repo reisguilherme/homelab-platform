@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ops-mcp
-          image: ghcr.io/reisguilherme/ops-mcp@sha256:9df06a59dfb66c192287ea8ede542d8bffc66926c84a22ea73f75d1e172c1f8e
+          image: ghcr.io/reisguilherme/ops-mcp@sha256:6e1b2b627b79508db06987d51b9aa7b8312c3346614312768a91398c129e1fd4
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true

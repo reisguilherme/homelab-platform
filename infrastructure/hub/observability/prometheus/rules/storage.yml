@@ -1,6 +1,13 @@
 groups:
   - name: homelab-storage
     rules:
+      - alert: S70BladeMediaErrors
+        expr: pve_nvme_media_errors{job="pve-host",model="s70_blade"} > 16
+        labels:
+          severity: critical
+        annotations:
+          summary: "S70 Blade em {{ $labels.instance }} com {{ $value }} erros de mídia, acima do limite de 16"
+
       - alert: StorageDiskAlmostFullWarning
         expr: (1 - (node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage|/mnt/transcode"} / node_filesystem_size_bytes)) > 0.85
         for: 10m

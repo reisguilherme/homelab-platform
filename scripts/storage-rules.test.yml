@@ -1,0 +1,25 @@
+rule_files:
+  - ../infrastructure/hub/observability/prometheus/rules/storage.yml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'pve_nvme_media_errors{job="pve-host",instance="pve01",device="nvme1",model="s70_blade"}'
+        values: '16 17'
+      - series: 'pve_nvme_media_errors{job="pve-host",instance="pve01",device="nvme0",model="sn730"}'
+        values: '18 18'
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: S70BladeMediaErrors
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: S70BladeMediaErrors
+        exp_alerts:
+          - exp_labels:
+              job: pve-host
+              instance: pve01
+              device: nvme1
+              model: s70_blade
+              severity: critical
+            exp_annotations:
+              summary: "S70 Blade em pve01 com 17 erros de mídia, acima do limite de 16"

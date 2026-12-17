@@ -1,8 +1,49 @@
-#!/usr/bin/python3
-"""Expose firewall and CPU package power metrics."""
+#!/usr/bin/python3 -I
+"""Expose host health through the PVE node exporter's atomic textfile collector."""
+import json
 from pathlib import Path
-from subprocess import check_output
+import re
+import subprocess
+import sys
 from time import monotonic, sleep
+
+
+MODELS = {
+    "XPG GAMMIX S70 BLADE": "s70_blade",
+    "WDC PC SN730 SDBPNTY-512G-1101": "sn730",
+}
+CONTROLLER = re.compile(r"nvme[0-9]+")
+KERNEL_LINE = re.compile(r"^nvme (nvme[0-9]+): (.+)")
+TIMEOUT = re.compile(r"\bI/O\b.*\btimeout\b", re.I)
+RESET = re.compile(r"\b(?:reset(?:ting)? controller|controller is down; will reset)\b", re.I)
+METRICS = {
+    "pve_firewall_enabled": ("gauge", "Whether the Proxmox firewall is enabled and running."),
+    "pve_cpu_package_watts": ("gauge", "Average CPU package power over one second."),
+    "pve_nvme_media_errors": ("gauge", "Lifetime NVMe SMART media and data integrity error count."),
+    "pve_nvme_temperature_celsius": ("gauge", "NVMe composite temperature in degrees Celsius."),
+    "pve_nvme_percentage_used": ("gauge", "Estimated percentage of NVMe endurance used, possibly above 100."),
+    "pve_nvme_timeouts_total": ("counter", "NVMe I/O timeouts in the retained kernel journal for this boot."),
+    "pve_nvme_resets_total": ("counter", "NVMe reset requests in the retained kernel journal for this boot."),
+    "pve_vzdump_last_success": ("gauge", "Whether the latest completed node vzdump task returned OK."),
+    "pve_vzdump_last_timestamp_seconds": ("gauge", "Unix end time of the latest completed node vzdump task."),
+    "pve_host_collect_success": ("gauge", "Whether all samples from this host metric source were collected."),
+}
+
+
+def report(source, reason, device=None, code=None):
+    # Task errors may contain user names and paths. Never print payloads, stderr or exceptions.
+    print(json.dumps({"source": source, "device": device, "reason": reason, "code": code}),
+          file=sys.stderr)
+
+
+def command(*args, timeout=2):
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    if proc.returncode:
+        # smartctl bits 3..7 indicate drive health, not a failed command. Keep the samples.
+        if args[0] != "/usr/sbin/smartctl" or proc.returncode < 0 or proc.returncode & 7:
+            raise subprocess.CalledProcessError(proc.returncode, args)
+        report("nvme_smart", "health_warning", Path(args[-1]).name, proc.returncode)
+    return proc.stdout
 
 
 def package_power():
@@ -21,14 +62,117 @@ def package_power():
     return None
 
 
-status = check_output(["/usr/sbin/pve-firewall", "status"], text=True).strip()
-if status not in {f"Status: {state}/{service}" for state in ("enabled", "disabled") for service in ("running", "stopped")}:
-    raise ValueError("unrecognized pve-firewall status")
-print("# HELP pve_firewall_enabled Whether the Proxmox firewall is enabled and running.")
-print("# TYPE pve_firewall_enabled gauge")
-print("pve_firewall_enabled", int(status == "Status: enabled/running"))
-watts = package_power()
-if watts is not None:
-    print("# HELP pve_cpu_package_watts Average CPU package power over one second.")
-    print("# TYPE pve_cpu_package_watts gauge")
-    print(f'pve_cpu_package_watts{{package="0"}} {watts:.6f}')
+def firewall():
+    status = command("/usr/sbin/pve-firewall", "status", timeout=3).strip()
+    if status not in {f"Status: {state}/{service}" for state in ("enabled", "disabled")
+                      for service in ("running", "stopped")}:
+        raise ValueError("unrecognized firewall status")
+    return int(status == "Status: enabled/running")
+
+
+def integer(value, minimum=0, maximum=None):
+    if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
+        raise ValueError("invalid numeric metric")
+    return value
+
+
+def smart(device):
+    # Read just the health log. Reading the controller error log can itself add invalid requests.
+    if not CONTROLLER.fullmatch(device):
+        raise ValueError("invalid controller")
+    payload = json.loads(command("/usr/sbin/smartctl", "-A", "-j", "/dev/" + device))
+    stats = payload["nvme_smart_health_information_log"]
+    return {
+        "media_errors": integer(stats["media_errors"]),
+        "temperature_celsius": integer(stats["temperature"], -273, 1000),
+        "percentage_used": integer(stats["percentage_used"], 0, 255),
+    }
+
+
+def events():
+    # Count controller messages, excluding PCIe AER lines and unrelated devices.
+    lines = command("/usr/bin/journalctl", "-b", "-k", "--no-pager", "--quiet", "-o", "cat",
+                    "--grep=^nvme nvme[0-9]+:")
+    counts = {}
+    for line in lines.splitlines():
+        match = KERNEL_LINE.match(line)
+        if match:
+            device, message = match.groups()
+            row = counts.setdefault(device, {"timeouts_total": 0, "resets_total": 0})
+            row["timeouts_total"] += int(bool(TIMEOUT.search(message)))
+            row["resets_total"] += int(bool(RESET.search(message)))
+    return counts
+
+
+def backup():
+    tasks = json.loads(command("/usr/bin/pvenode", "task", "list", "--source", "archive",
+                               "--typefilter", "vzdump", "--limit", "1", "--output-format", "json",
+                               timeout=3))
+    if not isinstance(tasks, list) or len(tasks) != 1 or tasks[0]["type"] != "vzdump":
+        raise ValueError("no completed vzdump task")
+    status = tasks[0]["status"]
+    if not isinstance(status, str) or not status.strip():
+        raise ValueError("missing task result")
+    return int(status == "OK"), integer(tasks[0]["endtime"], 1)
+
+
+def render(sysfs=Path("/sys/class/nvme")):
+    samples = {name: [] for name in METRICS}
+    success = {}
+
+    def collect(source, read, device=None):
+        success.setdefault(source, 1)
+        try:
+            return read()
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+            success[source] = 0
+            report(source, type(exc).__name__, device, getattr(exc, "returncode", None))
+            return None
+
+    enabled = collect("firewall", firewall)
+    if enabled is not None:
+        samples["pve_firewall_enabled"].append(("", enabled))
+    watts = collect("cpu", package_power)
+    if watts is not None:
+        samples["pve_cpu_package_watts"].append(('{package="0"}', f"{watts:.6f}"))
+    else:
+        success["cpu"] = 0
+
+    controllers = sorted(p for p in sysfs.glob("nvme*") if CONTROLLER.fullmatch(p.name))
+    journal = collect("nvme_journal", events)
+    if not controllers:
+        report("nvme_smart", "no_controllers")
+        success["nvme_smart"] = success["nvme_journal"] = 0
+    for path in controllers:
+        device = path.name
+        model = collect("nvme_smart", lambda: (path / "model").read_text().strip(), device)
+        alias = MODELS.get(model, "other")
+        labels = f'{{device="{device}",model="{alias}"}}'
+        data = collect("nvme_smart", lambda: smart(device), device) or {}
+        if journal is not None:
+            if device in journal:
+                data.update(journal[device])
+            else:
+                success["nvme_journal"] = 0
+                report("nvme_journal", "no_controller_records", device)
+        for key, value in data.items():
+            samples["pve_nvme_" + key].append((labels, value))
+
+    task = collect("vzdump", backup)
+    if task is not None:
+        samples["pve_vzdump_last_success"].append(("", task[0]))
+        samples["pve_vzdump_last_timestamp_seconds"].append(("", task[1]))
+    for source, value in success.items():
+        samples["pve_host_collect_success"].append((f'{{source="{source}"}}', value))
+
+    output = []
+    for name, series in samples.items():
+        if series:
+            kind, description = METRICS[name]
+            output.extend((f"# HELP {name} {description}", f"# TYPE {name} {kind}"))
+            output.extend(f"{name}{labels} {value}" for labels, value in series)
+    return "\n".join(output) + "\n"
+
+
+if __name__ == "__main__":
+    print(render(), end="")
