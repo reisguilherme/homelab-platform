@@ -1,31 +1,49 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended"
-  ],
   "enabledManagers": [
+    "dockerfile",
     "docker-compose",
-    "kubernetes"
-  ],
-  "includePaths": [
-    "infrastructure/hub/compose.yaml",
-    "kubernetes/platform/observability/*.yaml"
+    "kubernetes",
+    "github-actions",
+    "npm",
+    "pip_requirements",
+    "pep621",
+    "custom.regex"
   ],
   "dependencyDashboard": {
     "enabled": false
   },
   "automerge": false,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "ignoreTests": false,
+  "internalChecksAsSuccess": false,
   "autoApprove": false,
+  "ignoreScripts": true,
   "pinDigests": true,
   "separateMajorMinor": true,
+  "separateMinorPatch": true,
   "prConcurrentLimit": 5,
   "prHourlyLimit": 3,
   "timezone": "America/Sao_Paulo",
   "kubernetes": {
     "managerFilePatterns": [
-      "/^kubernetes/platform/observability/[^/]+\\.yaml$/"
+      "/^kubernetes/platform/observability/[^/]+\\.ya?ml$/"
     ]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track the immutable image used to run Renovate.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/renovate\\.yml$/"
+      ],
+      "matchStrings": [
+        "RENOVATE_IMAGE: (?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "matchDatasources": [
@@ -34,36 +52,46 @@
       "enabled": false
     },
     {
-      "matchFileNames": [
-        "infrastructure/hub/compose.yaml"
+      "description": "A published build pins this image in CI.",
+      "matchPackageNames": [
+        "ghcr.io/reisguilherme/ops-mcp"
       ],
+      "enabled": false
+    },
+    {
       "matchUpdateTypes": [
-        "minor",
         "patch",
         "digest",
         "pinDigest"
       ],
-      "groupName": "Hub"
+      "automerge": true
     },
     {
+      "description": "Require a review for the updater itself and workloads with persistent state.",
+      "matchPackageNames": [
+        "ghcr.io/renovatebot/renovate",
+        "traefik",
+        "grafana/loki",
+        "prom/prometheus",
+        "prom/alertmanager",
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "The operations service can write to Git and requires review.",
       "matchFileNames": [
-        "kubernetes/platform/observability/*.yaml"
+        "ops-mcp/**"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "K3s observability"
+      "automerge": false
     },
     {
       "matchUpdateTypes": [
-        "major"
+        "major",
+        "minor"
       ],
-      "groupName": null,
       "automerge": false,
-      "autoApprove": false
+      "groupName": null
     }
   ]
 }
