@@ -1,0 +1,45 @@
+---
+- name: Reconcile the local PAM password on the primary Proxmox host
+  hosts: pve01
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Require the primary controller
+      ansible.builtin.command: hostname --short
+      check_mode: false
+      changed_when: false
+      register: primary
+      failed_when: primary.rc != 0 or primary.stdout != 'pve01' or ansible_connection != 'local'
+
+    - name: Require the existing root account and a key-based recovery path
+      ansible.builtin.command: test -s /root/.ssh/authorized_keys
+      check_mode: false
+      changed_when: false
+
+    - name: Read the encrypted shadow hash on the controller
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/sops
+          - decrypt
+          - --extract
+          - '["data"]["root_hash"]'
+          - "{{ playbook_dir }}/../secrets/pve01-pam.sops.yaml"
+      check_mode: false
+      changed_when: false
+      no_log: true
+      register: pam_hash
+
+    - name: Reject empty, locked or malformed credentials
+      ansible.builtin.assert:
+        that:
+          - pam_hash.stdout is match('^[$]6[$]rounds=100000[$][./a-zA-Z0-9]{16}[$][./a-zA-Z0-9]{86}$')
+      no_log: true
+
+    - name: Set only the local root password
+      ansible.builtin.user:
+        name: root
+        password: "{{ pam_hash.stdout }}"
+        update_password: always
+        generate_ssh_key: false
+      no_log: true
+      diff: false
