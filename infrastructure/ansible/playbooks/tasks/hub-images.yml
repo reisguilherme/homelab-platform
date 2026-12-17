@@ -1,12 +1,55 @@
 ---
-# Example: --tags hub_images --limit hub -e '{"hub_image_services":["pve-exporter"]}'
+# Edge only: --tags hub_images --limit hub -e '{"hub_image_services":["traefik"]}'
 - name: Require an explicit list of services for this wave
   ansible.builtin.assert:
     that:
       - hub_image_services is defined
       - hub_image_services is sequence and hub_image_services is not string and hub_image_services is not mapping
       - hub_image_services | length > 0
-      - hub_image_services | difference(['coredns', 'pve-exporter', 'prometheus', 'alertmanager', 'loki', 'alloy-hub']) | length == 0
+      - hub_image_services | difference(['traefik', 'coredns', 'pve-exporter', 'prometheus', 'alertmanager', 'loki', 'alloy-hub']) | length == 0
+      - "'traefik' not in hub_image_services or hub_image_services == ['traefik']"
+
+- name: Check the edge images before publishing Compose
+  when: "'traefik' in hub_image_services"
+  vars:
+    hub_traefik_image: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/compose.yaml') | from_yaml).services.traefik.image }}"
+    hub_traefik_version: "{{ hub_traefik_image.split('@')[0].split(':v')[1] }}"
+  block:
+    - name: Require a versioned Traefik image pinned by digest
+      ansible.builtin.assert:
+        that: hub_traefik_image is match('^traefik:v[0-9]+[.][0-9]+[.][0-9]+@sha256:[a-f0-9]{64}$')
+
+    - name: Require the local Traefik 3.3.7 rollback image without pulling it
+      ansible.builtin.command:
+        argv:
+          - docker
+          - image
+          - inspect
+          - --format
+          - "{{ '{{.Id}}' }}"
+          - traefik@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
+      changed_when: false
+      check_mode: false
+
+    - name: Check the selected binary without the Hub network, credentials or ACME volume
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --pull=missing
+          - --network=none
+          - --read-only
+          - --cap-drop=ALL
+          - --security-opt=no-new-privileges
+          - --entrypoint=traefik
+          - "{{ hub_traefik_image }}"
+          - version
+      register: hub_traefik_candidate
+      changed_when: false
+      failed_when: >-
+        hub_traefik_candidate.rc != 0 or
+        hub_traefik_candidate.stdout is not search('(?m)^Version:\s+' ~ (hub_traefik_version | regex_escape) ~ '$')
 
 - name: Validate and publish only the reviewed Compose manifest
   ansible.builtin.copy:
@@ -55,3 +98,12 @@
       ansible.builtin.command:
         argv: "{{ ['docker', 'compose', 'up', '-d', '--no-deps', '--pull', 'never', '--wait', '--wait-timeout', '90'] + hub_image_services }}"
         chdir: /opt/homelab-hub
+
+    - name: Require the running edge binary to match the isolated version check
+      when: "hub_image_services == ['traefik']"
+      ansible.builtin.command:
+        argv: [docker, compose, exec, -T, traefik, traefik, version]
+        chdir: /opt/homelab-hub
+      register: hub_traefik_running
+      changed_when: false
+      failed_when: hub_traefik_running.rc != 0 or hub_traefik_running.stdout != hub_traefik_candidate.stdout
