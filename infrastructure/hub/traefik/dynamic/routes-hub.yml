@@ -1,23 +1,12 @@
 http:
   routers:
-    auth-portal:
-      rule: "Host(`auth.greis.dev.br`)"
-      entryPoints: ["websecure"]
-      middlewares: ["private-network-only", "security-headers"]
-      service: authelia-svc
-
     hub-proxmox:
       rule: "Host(`proxmox.greis.dev.br`)"
       entryPoints: ["websecure"]
-      middlewares: ["private-network-only", "sso-auth", "security-headers"]
+      middlewares: ["private-network-only", "security-headers"]
       service: proxmox-svc
 
   services:
-    authelia-svc:
-      loadBalancer:
-        servers:
-          - url: "http://127.0.0.1:9091"
-
     proxmox-svc:
       loadBalancer:
         serversTransport: proxmox-insecure

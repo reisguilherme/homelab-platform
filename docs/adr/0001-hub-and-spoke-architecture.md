@@ -6,11 +6,12 @@
 ## Decisão
 
 1. **Separação em 2 VMs no Proxmox (`pve01`):**
-   - **`VM 100 (homelab-hub)` — 2,5 GiB RAM:** Infraestrutura crítica sempre disponível (Tailscale, CoreDNS, Traefik Hub Ingress, Authelia SSO, Homepage, Prometheus, Grafana, Loki, Alertmanager). Fica isolada para que manutenção ou reinicialização do cluster de aplicações nunca derrube VPN, DNS ou observabilidade.
+   - **`VM 100 (homelab-hub)` — 2,5 GiB RAM:** Infraestrutura crítica sempre disponível (Tailscale, CoreDNS, Traefik Hub Ingress, Prometheus, Grafana Alloy, Loki, Alertmanager e PVE Exporter). Fica isolada para que manutenção ou reinicialização do cluster de aplicações nunca derrube VPN, DNS ou observabilidade.
    - **`VM 200 (homelab-k3s)` — 10,0 GiB RAM:** Cluster K3s single-node para todos os **Spokes**, isolados por **Namespace** + `NetworkPolicy` default-deny + `ResourceQuota`. Reservar ~3,0 GiB para o hypervisor Proxmox evita disputa de memória e permite escalar novos Spokes sem overhead de novos SOs Ubuntu.
 2. **Ingress e TLS Automatizados:**
    - Domínio `greis.dev.br` delega apenas Nameservers (NS) para **Cloudflare (DNS-only, sem proxy HTTP)** para automação `DNS-01` do wildcard `*.greis.dev.br` no Traefik.
-   - Rotas do Hub são separadas explicitamente entre `internal-only` (protegidas por `private-network-only` + Authelia `sso-auth`) e `external-ready` (`jellyfin.greis.dev.br` e `overseer.greis.dev.br`, prontas para eventual túnel Pangolin/WireGuard sem retrabalho), além do listener LAN `:8096` para TVs da casa.
+   - Os routers `spokes-internal` e `spokes-external-ready` exigem `private-network-only` e `security-headers`. Os serviços internos restringem o Ingress a `172.28.64.100/32` com `hub-only`. O Hub mantém um listener LAN `:8096` para TVs e o encaminhamento privado de ingestão de reuniões.
+   - Cada aplicação autentica o operador no próprio domínio. No Proxmox, o acesso pelo navegador usa `root@pam` e a automação SSH usa chaves. A conta técnica `prometheus@pve` continua exclusiva do exporter.
 3. **GitOps e Segredos:**
    - Proxmox e `VM 100` gerenciados via **OpenTofu + Ansible**.
    - Todos os Spokes em K3s reconciliados por **FluxCD + SOPS/Age** diretamente das branches `main` de seus respectivos repositórios.

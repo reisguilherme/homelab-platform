@@ -1,16 +1,4 @@
 ---
-- name: Prepare the identity tools on the controller
-  hosts: pve
-  become: true
-  tasks:
-    - name: Install the pinned encryption tool
-      ansible.builtin.import_tasks: tasks/sops.yml
-
-    - name: Install file-backend validation dependencies
-      ansible.builtin.apt:
-        name: [python3-argon2, python3-yaml]
-        state: present
-
 - name: Configure VM 100 (homelab-hub)
   hosts: hub
   become: true
@@ -98,10 +86,8 @@
         mode: "0755"
       loop:
         - /opt/homelab-hub
-        - /opt/homelab-hub/authelia
         - /srv/hub/traefik/acme
         - /srv/hub/traefik/logs
-        - /srv/hub/authelia
         - /srv/hub/prometheus
         - /srv/hub/loki
         - /srv/hub/alertmanager
@@ -125,8 +111,28 @@
         dest: /opt/homelab-hub/
         rsync_opts:
           - "--exclude=.env"
-          - "--exclude=/authelia/"
+          - "--exclude=/traefik/dynamic/"
           - "--exclude=/observability/prometheus/"
+
+    - name: Publish the watched Traefik configuration without a container restart
+      tags: [hub_routes]
+      block:
+        - name: Ensure the dynamic provider directory exists
+          ansible.builtin.file:
+            path: /opt/homelab-hub/traefik/dynamic
+            state: directory
+            mode: "0755"
+
+        - name: Switch routes before retiring middleware definitions
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/../../hub/traefik/dynamic/{{ item }}"
+            dest: "/opt/homelab-hub/traefik/dynamic/{{ item }}"
+            mode: "0644"
+          loop:
+            - routes-hub.yml
+            - routes-k3s.yml
+            - observability.yml
+            - middlewares.yml
 
     - name: Stage the complete Prometheus configuration for validation
       tags: [hub_observability]
@@ -154,35 +160,15 @@
     - ansible.builtin.meta: flush_handlers
 
     - name: Check whether private /opt/homelab-hub/.env is provisioned
-      tags: [hub_observability, hub_alloy, hub_identity]
+      tags: [hub_observability, hub_alloy]
       ansible.builtin.stat:
         path: /opt/homelab-hub/.env
       register: hub_env
-
-    - name: Reconcile the reviewed SOPS catalog and OIDC issuer
-      ansible.builtin.import_tasks: tasks/authelia-identities.yml
-      when: hub_env.stat.exists
-      tags: [hub_identity]
-
-    - name: Create private storage for sanitized Authelia events
-      tags: [hub_alloy]
-      ansible.builtin.file:
-        path: /var/log/homelab-sso-audit
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
 
     - name: Validate Alloy and migrate the local collector
       ansible.builtin.import_tasks: tasks/hub-alloy.yml
       when: hub_env.stat.exists
       tags: [hub_alloy]
-
-    - name: Collect sanitized Hub identity metrics with systemd
-      ansible.builtin.import_tasks: tasks/textfile.yml
-      vars:
-        metric_source: hub-sso
-      when: hub_env.stat.exists
 
     - name: Validate and publish the Prometheus configuration and rules
       tags: [hub_observability]

@@ -7,7 +7,8 @@ Este repositório define a **Camada 0 (Proxmox VE)** e a **Camada 1 (HUB — `VM
 - **O que pertence aqui:**
   - `infrastructure/proxmox/`: OpenTofu declarativo das VMs `100` (`homelab-hub`) e `200` (`homelab-k3s`), firewall do host Proxmox e VMs, mapeamentos USB/PCI (HD 18 TB + iGPU Intel QuickSync) e backups diários `vzdump` no `nvme-secondary`.
   - `infrastructure/ansible/`: Playbooks idempotentes para Ubuntu 24.04 (`hub` com Docker + Tailscale; `k3s` com mounts UUID via `systemd RequiresMountsFor`, `/dev/dri`, K3s, `sops-age` e `flux bootstrap`).
-  - `infrastructure/hub/`: Stack Docker Compose da `VM 100 homelab-hub` (Traefik com ACME Cloudflare DNS-01 `*.greis.dev.br`, CoreDNS Split-DNS, Authelia SSO, Prometheus + Loki + Grafana Alloy + Alertmanager).
+  - `infrastructure/hub/` contém os sete serviços da VM 100 — Traefik com ACME Cloudflare DNS-01 `*.greis.dev.br`, CoreDNS Split-DNS, Prometheus, Loki, Grafana Alloy, Alertmanager e PVE Exporter.
+  - Traefik limita a origem pela rede privada. Cada serviço autentica `root` no próprio domínio. No PVE, preservar `root@pam`, acesso SSH por chave e a conta técnica `prometheus@pve`.
   - `kubernetes/`: Bootstrap FluxCD (`clusters/homelab/`), agentes de observabilidade e `prometheus-mcp` (`platform/`), registro de Spokes (`spokes-registry/`) e blueprint `templates/spoke-starter/`.
   - `docs/`: ADRs (`docs/adr/`) e runbook de cutover (`docs/cutover-runbook.md`).
 - **O que é PROIBIDO aqui:**
@@ -30,4 +31,4 @@ O validador verifica ausência de pastas temporárias e segredos em texto claro 
 
 1. Copie `kubernetes/templates/spoke-starter/` como base no novo repositório do Spoke (`homelab-<nome>`).
 2. Adicione o par `GitRepository` + `Kustomization` em `kubernetes/spokes-registry/` (referenciando `./kubernetes` do repo do Spoke com descriptografia SOPS).
-3. Se o domínio exigir proteção ou exposição via Hub, declare apenas o encaminhamento genérico no Traefik (`routes-k3s.yml`); o dashboard `spoke-dashboard` descobre novos Spokes e rotas automaticamente pelas annotations do namespace e Ingress.
+3. Aplique `hub-only` ao Ingress interno, verifique o login nativo e teste o bloqueio sem sessão. No Hub, mantenha `private-network-only` e `security-headers`. A rota genérica `spokes-internal` atende aos serviços privados. O HomeShip descobre novos Spokes pelas annotations do namespace e do Ingress.

@@ -21,7 +21,7 @@
    - A API dedicada do Kanban usa os módulos SQLite nativos do Hermes e oferece os contratos REST e WebSocket que a SPA consome. O cursor de eventos permite restabelecer a sessão após uma queda de rede.
    - Sugestões descartadas (`Descartar`) permanecem apenas como `dismissed` em `meetings.db` sem poluir `kanban.db`. Sugestões aceitas (`✓ Aceitar`) criam o card via `kanban_db.create_task(..., board=..., assignee="human", triage=True)` — mantendo `kanban.db` protegido contra promoção automática de `recompute_ready()` por meio do assignee não-spawnável `"human"`.
    - **SPA Dedicado (`homelab-hermes/apps/kanban-web/`) + Sidecar `kanban-ui` (`nginx:alpine` `:8080`) no mesmo pod:** mantém a identidade visual do Kanban do Hermes integrada a um **painel lateral de reuniões no estilo `entmoot` (Overseer)** com busca full-text, badge `LIVE`, filtro de falantes e salto de citação para timestamp, além da rota `/widget` (`TASKS` com abas `Entrada`, `Hoje`, `Projetos`, `Ver trecho`, edição inline e botão `📌` via Document Picture-in-Picture API).
-   - O Hub exige rede privada e Authelia para o Kanban. O Ingress K3s aceita a VM do Hub. No listener `:8080`, o Nginx exige identidade e o grupo `admins` no cabeçalho `Remote-Groups` enviado pelo Authelia. Uma allowlist de caminhos e métodos libera a SPA, a API e os dois WebSockets. O listener `:8081` recebe exclusivamente o POST de ingestão no host Hermes e no caminho exato assinado. A credencial do dashboard administrativo em `9119` permanece fora da SPA.
+   - O Hub exige rede privada para o Kanban. O Ingress K3s aceita a VM do Hub. No listener `:8080`, o Nginx exige HTTP Basic para `root` com `htpasswd` projetado de Secret SOPS. Uma allowlist de caminhos e métodos libera a SPA, a API e os dois WebSockets. O listener `:8081` recebe exclusivamente o POST de ingestão no host Hermes e no caminho exato assinado. A credencial do dashboard administrativo em `9119` permanece fora da SPA.
 
 5. **Política de Auto-Dispatch Guarded (5 Travas Obrigatórias):**
    - `kanban.auto_decompose: false` (nenhum card sai de `triage` automaticamente);
@@ -32,10 +32,10 @@
 
 6. **Promoção em dois estágios via FluxCD**
    - O primeiro commit, preparado com `promote-meetings.mjs --preflight`, adiciona um Job no mesmo nó do Hermes. Ele usa `hermes-ghcr` para obter as duas imagens privadas por digest, executa `nginx -t` e prepara os pesos no PVC enquanto a versão ativa continua atendendo.
-   - O segundo commit usa os mesmos digests e exige `Complete=True` no Job correspondente e um redirecionamento anônimo do Kanban para o Authelia via HTTPS. O Flux aplica os quatro containers e retira o Job. Os limites de memória somam 3776 MiB, dentro da quota de `4Gi` do namespace.
+   - O segundo commit usa os mesmos digests e exige `Complete=True` no Job correspondente e um desafio HTTP Basic (`401`) no acesso HTTPS anônimo ao Kanban. O Flux aplica os quatro containers e retira o Job. Os limites de memória somam 3776 MiB, dentro da quota de `4Gi` do namespace.
 
 7. **Descomissionamento posterior de `homelab-overseer` e `homelab-kanban`**
-   - A troca da rota Kanban com SSO precede a ativação. O piloto Meet, a restauração testada dos dados legados e a decisão sobre sua retenção precedem o descomissionamento. `overseer.greis.dev.br` atende ao Seerr no Mediaserver e seu uso para pedidos de mídia precisa ser preservado.
+   - A ativação exige a rota privada do Kanban com login nativo. O piloto Meet, a restauração testada dos dados legados e a decisão sobre sua retenção precedem o descomissionamento. O Seerr usa `seerr.greis.dev.br` e `jellyseerr.greis.dev.br` para os pedidos de mídia.
 
 ## Alternativas Consideradas
 

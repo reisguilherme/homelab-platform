@@ -12,11 +12,11 @@
    - Novos Spokes são descobertos dinamicamente via Kubernetes Watch (labels `homelab.greis.dev.br/spoke: "true"` e annotations `homeship.greis.dev.br/*`, padronizadas em `templates/spoke-starter/`) combinados ao inventário de routers do Hub Traefik (`:8082`).
    - Capacidades opcionais (`media`, `copilot`) ligam e desligam cards/decks automaticamente conforme a presença dos respectivos namespaces, distinguindo **Spoke removido** (ocultado) de **Spoke com pods offline** (mantido em alerta).
 3. **Promoção para o Domínio Principal e Descomissionamento do `hub-homepage`:**
-   - Após validação em canário (`https://homeship.greis.dev.br`), a rota explícita `hub-homepage` foi removida de `routes-hub.yml`, permitindo que `https://homelab.greis.dev.br` caia diretamente no wildcard genérico `spokes-internal-sso` (`private-network-only` + Authelia ForwardAuth + `security-headers`), com `Middleware/hub-only` (`172.28.64.100/32`) no Ingress do K3s.
+   - A rota `spokes-internal` atende a `https://homelab.greis.dev.br` com `private-network-only` e `security-headers`. O Ingress no K3s usa `Middleware/hub-only` (`172.28.64.100/32`). O BFF valida `root` contra um hash scrypt, assina o cookie de sessão e exige CSRF em operações de escrita.
    - O container `hub-homepage`, sua configuração (`infrastructure/hub/homepage/`) e as tasks de provisionamento em `playbooks/hub.yml` foram removidos da `VM 100`.
 
 ## Consequências
 
 - **Zero acoplamento Hub ↔ Spoke:** adicionar ou remover Spokes não exige editar manifestos de dashboard no `homelab-platform`.
-- **Menor pressão de RAM na `VM 100`:** menos um container rodando continuamente no Hub, preparando terreno para a remoção opcional do `hub-grafana`.
+- **Menor pressão de RAM na `VM 100`:** menos um container rodando continuamente no Hub.
 - **Entrega contínua determinística:** pushes em `homelab-dashboard` publicam imagem no GHCR e fixam automaticamente o digest `@sha256:...` no `Deployment` reconciliado pelo FluxCD.

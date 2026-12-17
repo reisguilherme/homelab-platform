@@ -37,34 +37,40 @@ test('production graphs validate with the deployed binary', () => {
 });
 
 // Run the actual production processing stages without a network or production log files.
-test('offset import, restart, CRI, SSO audit, SSH and Authelia sanitization', () => {
+test('offset import, restart, CRI, SSH and native login credential redaction', () => {
   function block(source, name) {
     const start = source.indexOf(name + ' {');
     assert.notEqual(start, -1, name);
     return source.slice(start, source.indexOf('\n}', start) + 2).replaceAll('loki.write.hub.receiver', 'loki.echo.out.receiver');
   }
   const graph = ['loki.echo "out" {}',
-    ...['loki.process "audit"', 'loki.process "ssh"', 'loki.relabel "ssh"', 'loki.process "containers"', 'loki.process "redact"'].map(n => block(hub(), n)),
+    ...['loki.process "ssh"', 'loki.relabel "ssh"', 'loki.process "redact"'].map(n => block(hub(), n)),
     block(node(), 'loki.process "pods"')];
   assert.equal(block(hub(), 'loki.process "redact"'), block(node(), 'loki.process "redact"'));
+  for (const source of ['loki.source.docker "hub"', 'loki.source.file "access"']) {
+    assert.match(block(hub(), source), /forward_to\s*=\s*\[loki\.process\.redact\.receiver\]/);
+  }
   const inputs = {
     ssh: ['Accepted publickey for alice from 192.168.1.5 port 5233 ssh2: NEVER_PRINT', 'other ssh event NEVER_PRINT'],
     pods: ['2026-12-14T12:00:00.000Z stdout F pod_seen password=NEVER_PRINT'],
-    audit: ['{"timestamp":"2026-12-14T12:00:00Z","action":"login_ok","target":"dashboard"}'],
-    containers: [JSON.stringify({ level:'error', msg:"Access to 'https://homelab.greis.dev.br/?token=NEVER_PRINT' is forbidden to user 'alice'", remote_ip:'192.168.1.9' }), 'invalid NEVER_PRINT'],
-    redact: ['{"RequestPath":"/query?api_key=NEVER_PRINT&x=1","Authorization":"Bearer NEVER_PRINT","Duration":13}', 'Bearer NEVER_PRINT']
+    redact: [
+      '{"RequestPath":"/query?api_key=NEVER_PRINT&x=1","Authorization":"Bearer NEVER_PRINT","Duration":13}',
+      '{"RequestPath":"/login","password":"NEVER_PRINT","Cookie":"session=NEVER_PRINT","status":401}',
+      'Basic NEVER_PRINT',
+      'Bearer NEVER_PRINT'
+    ]
   };
   const init = ['mkdir /tmp/test', "printf 'positions:\\n  /tmp/test/redact: \"8\"\\n' >/tmp/old.yml"];
   for (const [name, lines] of Object.entries(inputs)) {
     if (name === 'redact') lines.unshift('SKIP_ME');
     init.push("cat >/tmp/test/"+name+" <<'LOG'\n"+lines.join('\n')+'\nLOG');
-    graph.push('loki.source.file "' + name + '" {\n  targets = [{__path__ = "/tmp/test/' + name + '", container = "hub-authelia"}]\n  legacy_positions_file = "/tmp/old.yml"\n  forward_to = [loki.process.'+name+'.receiver]\n}');
+    graph.push('loki.source.file "' + name + '" {\n  targets = [{__path__ = "/tmp/test/' + name + '"}]\n  legacy_positions_file = "/tmp/old.yml"\n  forward_to = [loki.process.'+name+'.receiver]\n}');
   }
   const run = 'timeout -s TERM 4 alloy run --disable-reporting --storage.path=/tmp/state /tmp/fixture.alloy || test $? -eq 124';
   const out = offline([...init, "cat >/tmp/fixture.alloy <<'EOF'", ...graph, 'EOF', run,
     'echo after_restart >> /tmp/test/redact', run, ''].join('\n'));
   assert.doesNotMatch(out, /SKIP_ME|NEVER_PRINT|level=error/);
-  for (const value of ['after_restart', 'ssh-auth', 'sshd_event', 'pod_seen', 'stdout', 'login_ok', 'homelab.greis.dev.br', 'alice', 'LAN', 'REDACTED', 'Duration']) {
+  for (const value of ['after_restart', 'ssh-auth', 'sshd_event', 'pod_seen', 'stdout', 'alice', 'REDACTED', 'Duration', '/login', 'Basic [REDACTED]', 'Bearer [REDACTED]']) {
     assert.ok(out.includes(value), value + ' missing: ' + out.slice(-1300));
   }
   assert.equal(out.split('pod_seen').length, 2, 'read the original line exactly once');

@@ -24,22 +24,11 @@ loki.process "redact" {
   }
 }
 
-discovery.relabel "ssh" {
-  targets = []
-  rule {
-    source_labels = ["__journal__systemd_unit"]
-    regex         = "gate-sshd[.]service"
-    target_label  = "target"
-    replacement   = "sftp-gate"
-  }
-}
-
 loki.source.journal "ssh" {
   path       = "/var/log/journal"
   max_age    = "24h"
   matches    = "_COMM=sshd _COMM=sshd-session"
   labels     = { host = "homelab-k3s", job = "ssh-auth" }
-  relabel_rules = discovery.relabel.ssh.rules
   forward_to = [loki.process.ssh.receiver]
 }
 

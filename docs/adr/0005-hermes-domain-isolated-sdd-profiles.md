@@ -25,9 +25,9 @@
 4. **Enforcement Server-Side nos MCPs (`overseer-mcp`, `repo-mcp`, `kanban-mcp`):**
    - Cada servidor MCP valida o Bearer Token do profile chamador e restringe todas as consultas e mutações ao conjunto `allowed_projects` / `allowed_repos` / `allowed_workspace_id` vinculado àquele token. Mesmo diante de prompt injection em transcrições de terceiros ou código-fonte, um profile não consegue ler nem escrever recursos de outro domínio.
 
-5. **Duplo Gate Humano no Ciclo SDD → Código:**
-   - **Gate 1 (SDD):** revisão interativa no chat Web do profile Hermes + `confirm_token` antes de abrir a PR de SDD e criar cards no Kaneo (`spoke-kanban`).
-   - **Gate 2 (Código):** disparo manual do agente em worktree no Desktop Windows; subtasks descobertas pelo agente durante a implementação entram em `To Do` sem auto-delegação; code review, teste funcional e merge da PR de código são estritamente humanos antes de concluir o card (`Done`).
+5. **Duas aprovações humanas no ciclo SDD → código**
+   - **Primeira aprovação (SDD).** revisão interativa no chat Web do profile Hermes + `confirm_token` antes de abrir a PR de SDD e criar cards no Kaneo (`spoke-kanban`).
+   - **Segunda aprovação (código).** disparo manual do agente em worktree no Desktop Windows; subtasks descobertas pelo agente durante a implementação entram em `To Do` sem auto-delegação; code review, teste funcional e merge da PR de código são estritamente humanos antes de concluir o card (`Done`).
 
 ## Alternativas Consideradas
 

@@ -1,6 +1,6 @@
 # Encaminhamento genérico do Hub para o Ingress interno do cluster K3s (VM 200).
 # O Hub não conhece portas internas nem lógica dos Spokes; apenas classifica
-# a fronteira de acesso (external-ready vs. internal-only com SSO).
+# a fronteira de acesso. Os serviços autenticam seus próprios usuários.
 
 http:
   routers:
@@ -11,15 +11,7 @@ http:
       middlewares: ["private-network-only", "security-headers"]
       service: k3s-ingress
 
-    # Ingestão WebSocket do spoke-overseer autenticada via Bearer Token (sem cookie SSO)
-    overseer-ws-ingest:
-      rule: "Host(`overseer.greis.dev.br`) && PathPrefix(`/ws/ingest`)"
-      priority: 60
-      entryPoints: ["websecure"]
-      middlewares: ["private-network-only", "security-headers"]
-      service: k3s-ingress
-
-    # A aplicação assina a ingestão. O restante dos dois hosts usa o SSO privado.
+    # A aplicação verifica a assinatura da ingestão.
     hermes-meeting-ingest:
       rule: "Host(`hermes.greis.dev.br`) && Path(`/webhooks/meeting-chunk`) && Method(`POST`)"
       priority: 50
@@ -34,12 +26,12 @@ http:
       middlewares: ["private-network-only"]
       service: k3s-lan-tv
 
-    # Demais Spokes internos (protegidos por rede privada + Authelia SSO ForwardAuth)
-    spokes-internal-sso:
+    # Demais Spokes internos.
+    spokes-internal:
       rule: "HostRegexp(`^[a-z0-9-]+\\.greis\\.dev\\.br$`)"
       priority: 10
       entryPoints: ["websecure"]
-      middlewares: ["private-network-only", "sso-auth", "security-headers"]
+      middlewares: ["private-network-only", "security-headers"]
       service: k3s-ingress
 
   services:
