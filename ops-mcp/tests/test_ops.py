@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 import yaml
 
 from changes import prepare
-from clients import Cluster, Observability, kube_path
+from clients import Cluster, Observability, compose_status, kube_path
 from gitops import Checkout, VALIDATORS
 from operations import Operations
 from policy import Confirmations, Denied, check_field, check_target, sanitize
@@ -130,6 +130,30 @@ class Security(unittest.TestCase):
         self.assertEqual({"timezone": "America/Sao_Paulo"}, visible["configmap"])
         self.assertNotIn("valueFrom", str(visible))
 
+    def test_cluster_inventory_uses_flux_namespace_and_filters_fields(self):
+        kube = Cluster.__new__(Cluster)
+        requested = []
+        def read(resource, ns=None):
+            path = kube_path(resource, ns)
+            requested.append(path)
+            if resource in ("gitrepositories", "kustomizations"):
+                obj = flux_objects()[int(resource == "kustomizations")]
+                obj["spec"]["secretRef"] = {"name": "private"}
+                return [obj]
+            if resource == "events":
+                return [{"type": "Warning", "involvedObject": {"kind": "Secret", "name": "private"}}]
+            if resource == "pods":
+                return [{"metadata": {"namespace": H}, "status": {"phase": "Succeeded"}}]
+            return []
+        kube.items = read
+        state = kube.health()
+        self.assertIn("/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories", requested)
+        self.assertIn("/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations", requested)
+        self.assertEqual(REV, state["flux"]["gitrepositories"][H]["revision"])
+        self.assertTrue(state["flux"]["kustomizations"][H]["ready"])
+        self.assertEqual(1, state["pods"][H]["completed"])
+        self.assertNotIn("private", json.dumps(state))
+
     def test_observability_fixed_queries(self):
         obs = Observability()
         with self.assertRaises(Denied):
@@ -143,6 +167,55 @@ class Security(unittest.TestCase):
             return httpx.Response(200, json={"data": {"result": [{"values": [["9", "Cookie: canary"]]}]}})
         obs.http = httpx.Client(transport=httpx.MockTransport(response))
         self.assertNotIn("canary", str(obs.logs(H, A, 2)))
+
+
+class HubMetrics(unittest.TestCase):
+    def sample(self, running=7, total=7, modified=940, error=0):
+        return [{"metric": {"__name__": k}, "value": [1000, str(v)]}
+                for k, v in (("hub_containers_running", running), ("hub_containers_total", total),
+                             ("node_textfile_mtime_seconds", modified), ("node_textfile_scrape_error", error))]
+
+    def test_down_missing_extra_and_stale(self):
+        for counts in ((6, 7), (6, 6), (8, 8), (0, 0)):
+            self.assertFalse(compose_status(self.sample(*counts), True)["all_running"])
+        for rows in ([], self.sample()[:-1], self.sample(8, 7), self.sample(modified=819),
+                     self.sample(modified=1001), self.sample(error=1), self.sample("NaN")):
+            report = compose_status(rows, True)
+            self.assertIsNone(report["all_running"])
+            self.assertIsNone(report["summary"])
+        self.assertIsNone(compose_status(self.sample(), False)["summary"])
+
+    def test_active_targets_including_both_nodes(self):
+        def respond(req):
+            self.assertEqual("172.28.64.100", req.url.host)
+            path = req.url.path
+            if path.endswith("/targets"):
+                self.assertEqual("active", req.url.params["state"])
+                data = {"activeTargets": [
+                    {"health": health, "labels": {"job": "nodes", "instance": host + ":9100"},
+                     "lastScrape": "2026-12-17T15:01:40Z", "scrapeUrl": "private"}
+                    for host, health in (("172.28.64.100", "up"), ("172.28.64.200", "down"))]}
+            elif path.endswith("/query"):
+                expr = req.url.params["query"]
+                if expr.startswith("ALERTS"):
+                    data = {"result": []}
+                else:
+                    self.assertIn("homelab-hub-compose.prom", expr)
+                    data = {"result": self.sample()}
+            elif path.endswith("/alertmanagers"):
+                data = {"activeAlertmanagers": [{}]}
+            else:
+                self.assertEqual(3100, req.url.port)
+                data = {}
+            return httpx.Response(200, json={"data": data, "status": "success"})
+        obs = Observability()
+        obs.http = httpx.Client(transport=httpx.MockTransport(respond))
+        report = obs.hub()
+        self.assertEqual("7/7", report["compose"]["summary"])
+        self.assertTrue(report["compose"]["all_running"])
+        self.assertEqual("1/2", report["targets_summary"])
+        self.assertEqual([True, False], [r["up"] for r in report["targets"]])
+        self.assertNotIn("private", str(report))
 
 
 class Changes(unittest.TestCase):

@@ -1,6 +1,7 @@
 """Kubernetes, Flux and observability clients with fixed server-side destinations."""
 import os
 from pathlib import Path
+import math
 import re
 import ssl
 import time
@@ -19,6 +20,40 @@ RESOURCES = {"nodes": "/api/v1", "pods": "/api/v1", "events": "/api/v1",
 PROM = "http://172.28.64.100:9090/api/v1/"
 LOKI = "http://172.28.64.100:3100/loki/api/v1/query_range"
 GITHUB = "https://api.github.com/repos/" + OWNER + "/"
+HUB_EXPORTER = "172.28.64.100:9100"
+COMPOSE_METRICS = (
+    '{job="nodes",instance="172.28.64.100:9100",'
+    '__name__=~"hub_containers_(running|total)|node_textfile_scrape_error"} or '
+    'node_textfile_mtime_seconds{job="nodes",instance="172.28.64.100:9100",'
+    'file="/var/lib/prometheus/node-exporter/homelab-hub-compose.prom"}'
+)
+
+
+def compose_status(rows, exporter_up):
+    # The textfile timer runs every minute and Prometheus scrapes every 30s.
+    # Use Prometheus's evaluation timestamp instead of the pod wall clock.
+    result = {"running": None, "total": None, "expected": 7, "all_running": None,
+              "summary": None, "age_seconds": None}
+    if not exporter_up:
+        return {**result, "reason": "exporter_unavailable"}
+    values = {r["metric"]["__name__"]: r["value"] for r in rows}
+    if len(values) != len(rows) or len(values) != 4:
+        return {**result, "reason": "metrics_unavailable"}
+    if values["node_textfile_scrape_error"][1] != "0":
+        return {**result, "reason": "textfile_error"}
+    evaluated, modified = values["node_textfile_mtime_seconds"]
+    age = float(evaluated) - float(modified)
+    if not math.isfinite(age) or age < 0:
+        return {**result, "reason": "invalid_timestamp"}
+    result["age_seconds"] = int(age)
+    if age > 180:
+        return {**result, "reason": "stale_textfile"}
+    running, total = (float(values[k][1]) for k in ("hub_containers_running", "hub_containers_total"))
+    if not (running.is_integer() and total.is_integer() and 0 <= running <= total):
+        return {**result, "reason": "invalid_counts"}
+    running, total = int(running), int(total)
+    return {**result, "running": running, "total": total, "summary": f"{running}/{total}",
+            "all_running": running == total == result["expected"]}
 
 
 def request(client, method, url, **options):
@@ -103,7 +138,7 @@ class Cluster:
         for res in FLUX:
             result["flux"][res] = {
                 o["metadata"]["name"]: {"ready": ready(o), "suspended": o["spec"].get("suspend", False),
-                                        "revision": revision(o)} for o in self.items(res)}
+                                        "revision": revision(o)} for o in self.items(res, "flux-system")}
         for ns in SPOKES:
             warnings = [o for o in self.items("events", ns) if o.get("type") == "Warning"
                         and o["involvedObject"]["kind"] in ("Pod", "Deployment", "CronJob", "Job")]
@@ -152,8 +187,14 @@ class Observability:
         return request(self.http, "GET", PROM + "query", params={"query": expr})["data"]["result"]
 
     def hub(self):
-        up = self.query("up")
-        jobs = {r["metric"]["job"]: r["value"][1] == "1" for r in up}
+        active = request(self.http, "GET", PROM + "targets", params={"state": "active"})["data"]["activeTargets"]
+        targets = [{"job": r["labels"]["job"], "instance": r["labels"]["instance"],
+                    "up": r["health"] == "up", "health": r["health"], "last_scrape": r["lastScrape"]}
+                   for r in active]
+        count = sum(t["up"] for t in targets)
+        jobs = {t["job"]: t["up"] for t in targets}
+        exporter = any(t["up"] and t["job"] == "nodes" and t["instance"] == HUB_EXPORTER for t in targets)
+        compose = compose_status(self.query(COMPOSE_METRICS), exporter)
         alerts = self.query('ALERTS{alertstate="firing"}')
         am = request(self.http, "GET", PROM + "alertmanagers")["data"]["activeAlertmanagers"]
         # No direct Docker access. A current log stream only proves recent activity.
@@ -165,9 +206,10 @@ class Observability:
             services["loki"] = response["status"] == "success"
         except (httpx.HTTPError, Denied) as exc:
             services["loki"] = type(exc).__name__
-        return {"signals": services, "note": "null indica ausência de métrica. Não comprova saúde Docker.",
-                "targets": [{"job": r["metric"]["job"], "instance": r["metric"].get("instance"),
-                             "up": r["value"][1] == "1"} for r in up],
+        return {"compose": compose, "signals": services,
+                "note": "Compose conta contêineres em execução. Sinais individuais ausentes ficam em null.",
+                "targets": targets, "targets_up": count, "targets_total": len(targets),
+                "targets_summary": f"{count}/{len(targets)}" if targets else None,
                 "alerts": [sanitize(a["metric"]["alertname"]) for a in alerts]}
 
     def storage(self):
