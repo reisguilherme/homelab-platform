@@ -170,6 +170,33 @@ class Security(unittest.TestCase):
 
 
 class HubMetrics(unittest.TestCase):
+    def test_storage_metrics_are_current_numeric_and_sanitized(self):
+        def query(expr):
+            if 'job="pve-host"' not in expr:
+                return []
+            self.assertIn("homelab-pve-host.prom", expr)
+            self.assertIn("node_textfile_scrape_error", expr)
+            self.assertIn("time()", expr)
+            for suffix in ("media_errors", "percentage_used", "temperature_celsius", "timeouts_total",
+                           "resets_total", "pve_vzdump_last_", "timestamp_seconds", "success"):
+                self.assertIn(suffix, expr)
+            return [{"metric": {"__name__": "pve_nvme_media_errors", "device": "nvme0",
+                                "model": "s70_blade", "serial": "sensitive"},
+                     "value": [1000, v]} for v in ("16", "NaN")] + [
+                {"metric": {"__name__": "pve_vzdump_last_success", "upid": "sensitive"}, "value": [1000, "0"]}]
+
+        obs = Observability()
+        with patch.object(obs, "query", side_effect=query):
+            report = obs.storage()
+        self.assertEqual([{"labels": {"__name__": "pve_nvme_media_errors", "device": "nvme0",
+                                      "model": "s70_blade"}, "value": 16}], report["nvme"])
+        self.assertEqual(0, report["backups"][0]["value"])
+        self.assertNotIn("sensitive", str(report))
+        with patch.object(obs, "query", return_value=[]):
+            report = obs.storage()
+        self.assertIsNone(report["nvme"])
+        self.assertIsNone(report["backups"])
+
     def sample(self, running=7, total=7, modified=940, error=0):
         return [{"metric": {"__name__": k}, "value": [1000, str(v)]}
                 for k, v in (("hub_containers_running", running), ("hub_containers_total", total),

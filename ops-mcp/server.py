@@ -85,7 +85,7 @@ def build(ops):
 
     @tool
     def get_storage_and_nvme_health():
-        """Consulte espaço livre, SMART e backups exportados. null significa sem dados."""
+        """Espaço, SMART, timeouts e resets no journal deste boot, último vzdump (1 OK, 0 falha, fim Unix) e saúde das fontes. null indica falta de dados atuais."""
         return ops.obs.storage()
 
     @tool

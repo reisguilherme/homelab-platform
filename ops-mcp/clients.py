@@ -21,6 +21,14 @@ PROM = "http://172.28.64.100:9090/api/v1/"
 LOKI = "http://172.28.64.100:3100/loki/api/v1/query_range"
 GITHUB = "https://api.github.com/repos/" + OWNER + "/"
 HUB_EXPORTER = "172.28.64.100:9100"
+PVE_STORAGE = (
+    '{job="pve-host",__name__=~"pve_nvme_(media_errors|temperature_celsius|percentage_used|timeouts_total|resets_total)'
+    '|pve_vzdump_last_(success|timestamp_seconds)|pve_host_collect_success"}'
+    ' and on(job,instance) (up{job="pve-host"} == 1)'
+    ' and on(job,instance) (node_textfile_scrape_error{job="pve-host"} == 0)'
+    ' and on(job,instance) (node_textfile_mtime_seconds{job="pve-host",'
+    'file="/var/lib/prometheus/node-exporter/homelab-pve-host.prom"} > time() - 180)'
+)
 COMPOSE_METRICS = (
     '{job="nodes",instance="172.28.64.100:9100",'
     '__name__=~"hub_containers_(running|total)|node_textfile_scrape_error"} or '
@@ -216,13 +224,24 @@ class Observability:
         queries = {
             "filesystems": 'node_filesystem_avail_bytes{mountpoint=~"/|/mnt/storage|/mnt/transcode|/mnt/pve/.*"}',
             "pve_free": 'pve_disk_size_bytes - pve_disk_usage_bytes',
-            "nvme": '{__name__=~"(node_)?(smartctl|nvme|smart)_.+(errors|errors_total|warning|percent_used)"}',
-            "backups": '{__name__=~"(pve|homelab)_backup_.*"}',
         }
-        return {key: [{"labels": {k: v for k, v in item["metric"].items()
-                                  if k in ("__name__", "instance", "device", "mountpoint", "id", "node")},
-                       "value": item["value"][1]} for item in self.query(expr)[:32]] or None
-                for key, expr in queries.items()}
+        report = {key: [{"labels": {k: v for k, v in item["metric"].items()
+                                    if k in ("__name__", "instance", "device", "mountpoint", "id", "node")},
+                         "value": item["value"][1]} for item in self.query(expr)[:32]] or None
+                  for key, expr in queries.items()}
+        # One snapshot of the physical host. Missing data must not look like zero errors.
+        groups = {"pve_nvme_": "nvme", "pve_vzdump_": "backups", "pve_host_collect_success": "collector"}
+        report.update(dict.fromkeys(groups.values()))
+        for item in self.query(PVE_STORAGE)[:64]:
+            metric = item["metric"]
+            group = next((key for prefix, key in groups.items() if metric["__name__"].startswith(prefix)), None)
+            value = float(item["value"][1])
+            if group and math.isfinite(value):
+                labels = {k: v for k, v in metric.items() if k in ("__name__", "instance", "device", "model", "source")}
+                if report[group] is None:
+                    report[group] = []
+                report[group].append({"labels": labels, "value": int(value) if value.is_integer() else value})
+        return report
 
     def logs(self, spoke, name, lines):
         check_target(spoke, name)
