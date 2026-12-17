@@ -1,0 +1,257 @@
+---
+- name: Protect native access and retire only the former PVE federation
+  hosts: pve01
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    retired_groups: [admins-authelia, pve-auditors-authelia, homelab-viewers-authelia]
+  tasks:
+    - name: Verify both encrypted archives before making changes
+      ansible.builtin.command:
+        cmd: sha256sum -c SHA256SUMS
+        chdir: /mnt/pve/nvme-secondary/private/native-login-20261217
+      changed_when: false
+    - name: Check SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+    - name: Inventory the authorization database before revocation
+      ansible.builtin.command: "pveum {{ item }} list --output-format json"
+      loop: [realm, user, group, acl]
+      register: inventory_before
+      no_log: true
+      changed_when: false
+    - name: Select only the retired realm, its users and its groups
+      ansible.builtin.set_fact:
+        realms: "{{ inventory_before.results[0].stdout | from_json | selectattr('realm', 'equalto', 'authelia') | list }}"
+        users: "{{ inventory_before.results[1].stdout | from_json | map(attribute='userid') | list }}"
+        old_groups: "{{ inventory_before.results[2].stdout | from_json | map(attribute='groupid') | intersect(retired_groups) }}"
+        old_acl: "{{ inventory_before.results[3].stdout | from_json | selectattr('type','equalto','group') | selectattr('ugid','in',retired_groups) | list }}"
+    - name: Confirm the retained identities and realm type
+      ansible.builtin.assert:
+        that:
+          - "['root@pam','prometheus@pve','homelab-metrics@pve'] | difference(users) | length == 0"
+          - "realms | length == 0 or realms[0].type == 'openid'"
+    - name: Revoke the group grants
+      ansible.builtin.command:
+        argv: [pveum, acl, delete, "{{ item.path }}", --groups, "{{ item.ugid }}", --roles, "{{ item.roleid }}"]
+      loop: "{{ old_acl }}"
+    - name: Revoke the federated accounts
+      ansible.builtin.command:
+        argv: [pveum, user, delete, "{{ item }}"]
+      loop: "{{ users | select('search', '@authelia$') | list }}"
+    - name: Remove only the three old groups
+      ansible.builtin.command:
+        argv: [pveum, group, delete, "{{ item }}"]
+      loop: "{{ old_groups }}"
+    - name: Retire the OpenID realm
+      ansible.builtin.command: pveum realm delete authelia
+      when: realms | length > 0
+    - name: Drop the managed issuer alias
+      ansible.builtin.blockinfile:
+        path: /etc/hosts
+        marker: "# {mark} ANSIBLE MANAGED AUTHELIA ISSUER"
+        state: absent
+    - name: Delete the superseded encrypted catalog after archiving
+      ansible.builtin.file:
+        path: /root/.local/state/homelab-identities
+        state: absent
+    - name: Remove the applied one-use plan from tmpfs
+      ansible.builtin.file:
+        path: /run/homelab-native-login-20261217.tfplan
+        state: absent
+
+- name: Retire the obsolete service after switching to private native logins
+  hosts: homelab-hub
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Verify the edge is no longer forwarding to the legacy service
+      ansible.builtin.command: grep -riEl 'authelia|sso-auth|overseer-ws-ingest' /opt/homelab-hub/traefik/dynamic /opt/homelab-hub/compose.yaml /opt/homelab-hub/observability/prometheus /opt/homelab-hub/observability/hub.alloy
+      register: edge
+      changed_when: false
+      failed_when: edge.rc != 1
+    - name: Collect unit status
+      ansible.builtin.service_facts:
+    - name: Stop and disable retired sockets and timers
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [gate-relay.socket, homelab-textfile@hub-sso.timer]
+      when: item in ansible_facts.services or item.endswith('.timer')
+    - name: Stop the dedicated services without changing the shared template
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+      loop: [gate-relay.service, homelab-textfile@hub-sso.service]
+      when: item in ansible_facts.services or item.startswith('homelab-textfile')
+    - name: Identify the exact retired container
+      ansible.builtin.command: docker ps -aq --filter name=^/hub-authelia$
+      register: old
+      changed_when: false
+    - name: Gracefully stop the server and then delete the stopped container
+      ansible.builtin.command: "docker {{ item }} hub-authelia"
+      loop: [stop, rm]
+      when: old.stdout | length > 0
+    - name: Look for the obsolete image
+      ansible.builtin.command: docker images -q authelia/authelia:4.38
+      register: image
+      changed_when: false
+    - name: Delete only the obsolete image without force
+      ansible.builtin.command: docker image rm authelia/authelia:4.38
+      when: image.stdout | length > 0
+    - name: Revoke unused environment variables
+      ansible.builtin.lineinfile:
+        path: /opt/homelab-hub/.env
+        regexp: '^(AUTHELIA_[A-Z0-9_]+|ROOT_USERNAME|ROOT_PASSWORD)='
+        state: absent
+        mode: "0600"
+      diff: false
+      no_log: true
+    - name: Publish the minimal environment contract
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../hub/.env.example"
+        dest: /opt/homelab-hub/.env.example
+        mode: "0644"
+    - name: Verify the remaining Compose environment
+      ansible.builtin.command:
+        chdir: /opt/homelab-hub
+        cmd: docker compose config --quiet
+      changed_when: false
+      no_log: true
+    - name: Delete only retired files, units, credentials and audit state
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/gate-relay.socket
+        - /etc/systemd/system/gate-relay.service
+        - /usr/local/libexec/homelab-hub-sso
+        - /var/lib/prometheus/node-exporter/homelab-hub-sso.prom
+        - /srv/hub/alloy/data/loki.source.file.audit
+        - /var/log/homelab-sso-audit
+        - /srv/hub/authelia
+        - /opt/homelab-hub/authelia
+        - /opt/homelab-hub/homepage/services.yaml
+        - /opt/homelab-hub/observability/promtail-hub.yml
+    - name: Forget deleted units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+    - name: Remove only retired positions from the collector checkpoints
+      block:
+        - name: Flush Alloy before touching the Docker checkpoint
+          ansible.builtin.command: docker stop --time 60 hub-alloy
+        - name: Preserve offsets for every other source
+          ansible.builtin.shell: |
+            set -eu
+            python3 - <<'PY'
+            import pathlib, os, yaml
+            root = pathlib.Path('/srv/hub')
+            for f in [root/'alloy/promtail.yaml', *(root/'promtail-positions').glob('*positions.yaml*')]:
+                data = f.read_text()
+                clean = ''.join(s for s in data.splitlines(True) if '/var/log/homelab-sso-audit/' not in s)
+                if clean != data:
+                    assert yaml.safe_load(clean)['positions']
+                    f.write_text(clean)
+            f = root/'alloy/data/loki.source.docker.hub/positions.yml'
+            data = f.read_text()
+            pairs = yaml.compose(data).value[0][1].value
+            lines = data.splitlines(True)
+            for key, val in reversed(pairs):
+                if 'hub-authelia' in data[key.start_mark.index:key.end_mark.index]:
+                    del lines[key.start_mark.line:val.end_mark.line+1]
+            clean = ''.join(lines)
+            if data != clean:
+                assert 'hub-authelia' not in clean and yaml.compose(clean).value[0][1].value
+                tmp = f.with_suffix('.new')
+                tmp.write_text(clean)
+                os.chmod(tmp, f.stat().st_mode & 0o777)
+                os.replace(tmp, f)
+            PY
+          no_log: true
+      always:
+        - name: Resume Alloy and check readiness with the same graph
+          ansible.builtin.command:
+            chdir: /opt/homelab-hub
+            argv: [docker, compose, up, -d, --no-deps, --wait, --wait-timeout, "90", alloy-hub]
+          environment:
+            ALLOY_CONFIG_SHA: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../hub/observability/hub.alloy', rstrip=false) | hash('sha256') }}"
+
+- name: Remove the isolated transfer account, jail and obsolete SSH policy
+  hosts: homelab-k3s
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require a valid SSH server before proceeding
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+    - name: Audit the exact account, including its nonstandard home
+      ansible.builtin.command: getent passwd gustavo
+      changed_when: false
+      register: account
+      failed_when: account.rc != 2 and account.stdout != 'gustavo:x:999:988:Managed Gate SSH account:/:/usr/sbin/nologin'
+    - name: Check for mounted data below the old jail
+      ansible.builtin.command: findmnt -rn -o TARGET
+      register: mount_list
+      changed_when: false
+      failed_when: mount_list.stdout_lines | select('match','^/srv/gate-sftp(/|$)') | list | length > 0
+    - name: Require the expected media disk before checking empty staging directories
+      ansible.builtin.command: mountpoint -q /mnt/storage
+      changed_when: false
+    - name: Abort if any deliveries or staging data remain
+      ansible.builtin.shell: |
+        set -eu
+        for dir in /srv/gate-sftp/drop /mnt/storage/homeserver/.import-staging; do
+          if test -e "$dir"; then
+            test -d "$dir" && test ! -L "$dir" || exit 1
+            contents=$(find "$dir" -mindepth 1 ! -type d -print -quit)
+            test -z "$contents"
+          fi
+        done
+      changed_when: false
+    - name: Remove only the gate account and never its home directory
+      ansible.builtin.user:
+        name: gustavo
+        state: absent
+        remove: false
+        force: false
+      when: account.rc == 0
+    - name: Delete the confined key, SSH configuration and unused diagnostics jail
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/ssh/gate-keys/gustavo
+        - /etc/ssh/gate-sshd.conf
+        - /srv/gate-sftp
+    - name: Remove only empty, known directories
+      ansible.builtin.command:
+        argv: [rmdir, "{{ item }}"]
+        removes: "{{ item }}"
+      loop:
+        - /etc/ssh/gate-keys
+        - /mnt/storage/homeserver/.import-staging/movies
+        - /mnt/storage/homeserver/.import-staging/tv
+        - /mnt/storage/homeserver/.import-staging/torrents
+        - /mnt/storage/homeserver/.import-staging
+    - name: Remove the former transfer groups
+      ansible.builtin.group:
+        name: "{{ item }}"
+        state: absent
+      loop: [ssh-sftp-drop, ssh-restricted]
+    - name: Remove the obsolete deny rule after revoking the account
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/05-gate-deny.conf
+        state: absent
+      register: deny
+    - name: Check the remaining configuration before reloading
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+    - name: Reload SSH without interrupting the current session
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+      when: deny.changed
