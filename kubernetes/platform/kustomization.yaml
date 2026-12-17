@@ -3,6 +3,10 @@ kind: Kustomization
 resources:
   - namespaces.yaml
   - secrets/dashboard-source.sops.yaml
+  - secrets/ops-mcp-ghcr.sops.yaml
+  - secrets/ops-mcp-secrets.sops.yaml
+  - observability/ops-mcp-access.yaml
+  - observability/ops-mcp.yaml
   - observability/alloy.yaml
   - observability/kube-state-metrics.yaml
   - observability/intel-gpu-exporter.yaml

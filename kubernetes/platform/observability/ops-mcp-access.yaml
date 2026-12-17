@@ -1,0 +1,228 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-mcp
+  namespace: platform-observability
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ops-mcp-inventory
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-mcp-inventory
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-mcp-inventory
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ops-mcp-spoke
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "events"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list", "get"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-spoke
+  namespace: spoke-dashboard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-mcp-spoke
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-spoke
+  namespace: spoke-hermes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-mcp-spoke
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-spoke
+  namespace: spoke-mediaserver
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-mcp-spoke
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-mcp-profile
+  namespace: spoke-hermes
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["hermes-profile"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-profile
+  namespace: spoke-hermes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-mcp-profile
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-mcp-job-status
+  namespace: spoke-mediaserver
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-job-status
+  namespace: spoke-mediaserver
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-mcp-job-status
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-mcp-flux
+  namespace: flux-system
+rules:
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    verbs: ["list"]
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    verbs: ["list"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    resourceNames: ["spoke-dashboard", "spoke-hermes", "spoke-mediaserver"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    resourceNames: ["spoke-dashboard", "spoke-hermes", "spoke-mediaserver"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-flux
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-mcp-flux
+subjects:
+  - kind: ServiceAccount
+    name: ops-mcp
+    namespace: platform-observability
+---
+# RBAC only limits object names. Constrain the service account's patch content as well.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ops-mcp-flux-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["source.toolkit.fluxcd.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["gitrepositories"]
+      - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["kustomizations"]
+  matchConditions:
+    - name: ops-service-account
+      expression: "request.userInfo.username == 'system:serviceaccount:platform-observability:ops-mcp'"
+  variables:
+    - name: before
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: after
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  validations:
+    - expression: >-
+        request.namespace == 'flux-system' &&
+        request.name in ['spoke-dashboard','spoke-hermes','spoke-mediaserver']
+      message: "Apenas os Spokes ativos podem ser reconciliados."
+    - expression: >-
+        object.spec == oldObject.spec ||
+        (request.resource.resource == 'kustomizations' &&
+        object.spec.all(k, k == 'suspend' || (k in oldObject.spec && object.spec[k] == oldObject.spec[k])) &&
+        oldObject.spec.all(k, k == 'suspend' || (k in object.spec && object.spec[k] == oldObject.spec[k])))
+      message: "Apenas spec.suspend pode mudar em Kustomization."
+    - expression: >-
+        variables.after.all(k, k == 'reconcile.fluxcd.io/requestedAt' ||
+          (k in variables.before && variables.after[k] == variables.before[k])) &&
+        variables.before.all(k, k in variables.after) &&
+        (!('reconcile.fluxcd.io/requestedAt' in variables.after) ||
+          variables.after['reconcile.fluxcd.io/requestedAt'].matches('^[0-9]{16,20}$') ||
+          ('reconcile.fluxcd.io/requestedAt' in variables.before &&
+           variables.after['reconcile.fluxcd.io/requestedAt'] == variables.before['reconcile.fluxcd.io/requestedAt']))
+      message: "Somente a anotação nativa de reconciliação pode mudar."
+    - expression: >-
+        ['labels','ownerReferences','finalizers'].all(k,
+          (!(k in object.metadata) && !(k in oldObject.metadata)) ||
+          (k in object.metadata && k in oldObject.metadata && object.metadata[k] == oldObject.metadata[k]))
+      message: "Rótulos, proprietários e finalizadores são imutáveis."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ops-mcp-flux-only
+spec:
+  policyName: ops-mcp-flux-only
+  validationActions: [Deny]
