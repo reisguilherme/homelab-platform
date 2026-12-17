@@ -20,22 +20,16 @@ spec:
         runAsGroup: 1000
       containers:
         - name: prometheus-mcp
-          image: ghcr.io/pab1it0/prometheus-mcp-server:1.1.3@sha256:a4f29dc1d793433768fb1a9baf4e685cf34136231a86e9355c04c8d776b85a35
-          command:
-            - /app/.venv/bin/python
-            - -c
-            - |
-              import sys
-              from prometheus_mcp_server.main import setup_environment
-              from prometheus_mcp_server.server import mcp
-              if not setup_environment():
-                  sys.exit(1)
-              mcp.settings.host = "0.0.0.0"
-              mcp.settings.port = 8080
-              mcp.run(transport="streamable-http")
+          image: ghcr.io/pab1it0/prometheus-mcp-server:1.6.2@sha256:3c3921301229618d0b00a46a06e3b0c25745b31855f16919cf7b4fa040d47ec6
           env:
             - name: PROMETHEUS_URL
               value: "http://172.28.64.100:9090"
+            - name: PROMETHEUS_MCP_SERVER_TRANSPORT
+              value: "http"
+            - name: PROMETHEUS_MCP_BIND_HOST
+              value: "0.0.0.0"
+            - name: PROMETHEUS_MCP_BIND_PORT
+              value: "8080"
           ports:
             - name: mcp
               containerPort: 8080
